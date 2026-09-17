@@ -181,6 +181,12 @@ returns, so the await never finishes and no cleanup after it runs. Waiting on
 an event nobody sets gives the same behavior with the cancellation delivered
 to the code that can act on it.
 
+Sessions are cancelled rather than drained, so a shutdown can interrupt a tool
+call that is still running. The transport hands its streams to `Server.run`
+and never sees an individual call, so it cannot tell a busy session from an
+idle one; a server that dispatches its own tools can, and can drain the busy
+ones first. Where you control the clients, close them before shutting down.
+
 `serve_unix_forever` does not install a `SIGTERM` handler. The default
 disposition kills the process outright, so a socket file can outlive a
 `kill`; the next start removes it. Install a handler that cancels the task if
