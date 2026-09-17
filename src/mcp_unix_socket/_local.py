@@ -29,7 +29,13 @@ logger = logging.getLogger("mcp_unix_socket")
 
 IS_WINDOWS = sys.platform == "win32"
 
-__all__ = ["IS_WINDOWS", "open_local_connection", "serve_local", "serve_loopback"]
+__all__ = [
+    "IS_WINDOWS",
+    "open_local_connection",
+    "principals_with_access",
+    "serve_local",
+    "serve_loopback",
+]
 
 _TOKEN_BYTES = 32
 
@@ -47,17 +53,19 @@ def _restrict_to_current_user(path: Path) -> None:
     Make `path` readable only by this user.
 
     chmod carries no weight on Windows, where the ACL is what counts, so icacls
-    is the equivalent. A failure is logged rather than raised: the caller is
-    told the file is not tightened and can decide, which beats refusing to
-    start on a machine where icacls is missing.
+    is the equivalent. Failure raises. The token is the entire access control
+    on the loopback transport, so a file this call could not tighten is a
+    secret every local process can read, and serving from it would offer a
+    boundary that is not there. Refusing to start is the smaller harm.
     """
     if not IS_WINDOWS:
         os.chmod(path, 0o600)
         return
     user = os.environ.get("USERNAME")
     if not user:
-        logger.warning("token file ACL not tightened: USERNAME is unset")
-        return
+        raise PermissionError(
+            f"cannot restrict {path} to the current user: USERNAME is unset"
+        )
     try:
         result = subprocess.run(
             ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F"],
@@ -66,10 +74,44 @@ def _restrict_to_current_user(path: Path) -> None:
             check=False,
         )
     except (OSError, subprocess.SubprocessError) as error:
-        logger.warning("token file ACL not tightened (icacls unavailable: %s)", error)
-        return
+        raise PermissionError(f"cannot restrict {path} to the current user: {error}") from error
     if result.returncode != 0:
-        logger.warning("token file ACL not tightened (icacls exit %s)", result.returncode)
+        raise PermissionError(
+            f"cannot restrict {path} to the current user: "
+            f"icacls exited {result.returncode}: {result.stderr.decode(errors='replace').strip()}"
+        )
+
+
+def principals_with_access(path: Path | str) -> list[str]:
+    """
+    The account names an ACL entry grants access to, as the platform reports.
+
+    `st_mode` is a fiction on Windows: a file locked to one account by icacls
+    still stats as 0o666, so a permission test written against the mode bits
+    passes whatever the ACL says. This reads the enforced answer instead. On
+    POSIX the mode bits are the enforced answer, so this reports the current
+    user alone when nobody else has a bit set.
+    """
+    path = Path(path)
+    if not IS_WINDOWS:
+        mode = path.stat().st_mode
+        return ["<other>"] if mode & 0o077 else [str(path.stat().st_uid)]
+    result = subprocess.run(
+        ["icacls", str(path)], capture_output=True, text=True, timeout=10, check=False
+    )
+    if result.returncode != 0:
+        raise OSError(f"icacls could not read {path}: {result.stderr.strip()}")
+    names = []
+    for line in result.stdout.splitlines():
+        # "<path> DOMAIN\user:(F)" on the first line, "       DOMAIN\user:(R)"
+        # after it. Anything without a grant is the trailing summary.
+        _, sep, grant = line.partition(":(")
+        if not sep:
+            continue
+        name = _.replace(str(path), "").strip()
+        if name:
+            names.append(name)
+    return names
 
 
 def _write_secret(path: Path, content: str) -> None:

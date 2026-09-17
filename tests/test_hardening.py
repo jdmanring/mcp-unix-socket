@@ -17,9 +17,11 @@ from mcp.server import Server
 
 from mcp_unix_socket import (
     DEFAULT_MAX_MESSAGE_BYTES,
+    IS_WINDOWS,
     SocketInUse,
     open_local_connection,
     peer_uid,
+    principals_with_access,
     serve_unix,
 )
 
@@ -200,6 +202,7 @@ async def test_a_connection_with_the_token_is_served(tmp_path):
         task.cancel()
 
 
+@unix_only
 def test_the_peer_uid_of_our_own_socket_is_us():
     # The check that refuses another user's connection is only worth anything
     # if it reports the right uid for a known peer. A socketpair is one.
@@ -245,10 +248,16 @@ async def test_the_loopback_token_file_is_not_readable_by_other_users(tmp_path):
             await asyncio.sleep(0.05)
             if os.path.exists(f"{endpoint}.token"):
                 break
-        mode = os.stat(f"{endpoint}.token").st_mode
         # The token is the whole access control on this transport; a readable
-        # one hands the connection to any local process.
-        assert not mode & 0o077, oct(mode)
+        # one hands the connection to any local process. Asserting on st_mode
+        # would pass vacuously on Windows, which reports 0o666 for a file
+        # icacls has locked to one account, so ask the platform who it
+        # actually grants access to. Measured on Windows 11 build 26100: the
+        # mode reads 0o100666 while icacls reports the one account.
+        granted = principals_with_access(f"{endpoint}.token")
+        assert len(granted) == 1, granted
+        expected = os.environ["USERNAME"].lower() if IS_WINDOWS else str(os.getuid())
+        assert expected in granted[0].lower(), (granted, expected)
     finally:
         task.cancel()
 
@@ -271,3 +280,15 @@ async def test_a_loopback_connection_without_the_token_is_refused(tmp_path):
         writer.close()
     finally:
         task.cancel()
+
+
+@pytest.mark.skipif(not IS_WINDOWS, reason="the icacls path only runs on Windows")
+def test_an_unrestrictable_token_file_refuses_to_be_written(tmp_path, monkeypatch):
+    # The failure that matters is the silent one: a token file left under
+    # inherited permissions is a shared secret every local process can read,
+    # while the transport still advertises a boundary. It has to raise.
+    from mcp_unix_socket._local import _write_secret
+
+    monkeypatch.delenv("USERNAME", raising=False)
+    with pytest.raises(PermissionError):
+        _write_secret(tmp_path / "t.token", "secret")
