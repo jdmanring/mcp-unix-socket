@@ -181,7 +181,7 @@ returns, so the await never finishes and no cleanup after it runs. Waiting on
 an event nobody sets gives the same behavior with the cancellation delivered
 to the code that can act on it.
 
-Sessions are cancelled rather than drained, so a shutdown can interrupt a tool
+Sessions are canceled rather than drained, so a shutdown can interrupt a tool
 call that is still running. The transport hands its streams to `Server.run`
 and never sees an individual call, so it cannot tell a busy session from an
 idle one; a server that dispatches its own tools can, and can drain the busy
