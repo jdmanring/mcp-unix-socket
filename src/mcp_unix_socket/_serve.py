@@ -14,7 +14,7 @@ from mcp.server.models import InitializationOptions
 
 from ._streams import UDSReadStream, UDSWriteStream
 
-logger = logging.getLogger("mcp_uds")
+logger = logging.getLogger("mcp_unix_socket")
 
 __all__ = ["serve_unix", "serve_unix_forever"]
 
@@ -39,7 +39,7 @@ async def serve_unix(
     server: Server,
     socket_path: str,
     *,
-    server_name: str = "mcp-uds",
+    server_name: str = "mcp-unix-socket",
     server_version: str = "0.1.0",
     require_same_uid: bool = True,
 ) -> None:
@@ -157,5 +157,5 @@ def serve_unix_forever(server: Server, socket_path: str, **kwargs: object) -> No
     except KeyboardInterrupt:
         pass
     except (OSError, RuntimeError) as error:
-        sys.stderr.write(f"[mcp-uds] {error}\n")
+        sys.stderr.write(f"[mcp-unix-socket] {error}\n")
         raise

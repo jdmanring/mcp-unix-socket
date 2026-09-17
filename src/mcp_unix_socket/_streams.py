@@ -14,7 +14,7 @@ from pydantic import TypeAdapter
 # validating adapter is the supported way to build one from decoded JSON.
 _MESSAGE_ADAPTER: TypeAdapter = TypeAdapter(JSONRPCMessage)
 
-logger = logging.getLogger("mcp_uds")
+logger = logging.getLogger("mcp_unix_socket")
 
 __all__ = ["UDSReadStream", "UDSWriteStream"]
 

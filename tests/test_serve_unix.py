@@ -8,7 +8,7 @@ import pytest
 from mcp.server import Server
 from mcp.types import Tool
 
-from mcp_uds import serve_unix
+from mcp_unix_socket import serve_unix
 
 
 def build_server() -> Server:
@@ -212,4 +212,4 @@ async def test_the_library_does_not_configure_logging(tmp_path):
     before = list(root.handlers)
     await _serve_on(tmp_path, "log.sock")
     assert list(root.handlers) == before
-    assert logging.getLogger("mcp_uds").propagate is True
+    assert logging.getLogger("mcp_unix_socket").propagate is True

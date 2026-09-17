@@ -1,4 +1,4 @@
-# mcp-uds
+# mcp-unix-socket
 
 Serve a Model Context Protocol server over a Unix domain socket.
 
@@ -25,7 +25,7 @@ to the stdio binding, carried over `AF_UNIX`.
 Not on PyPI yet.
 
 ```sh
-uv add "mcp-uds @ git+https://github.com/jdmanring/mcp-uds"
+uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket"
 ```
 
 Requires Python 3.12 or later and `mcp` 1.0 or later; developed against 2.2.0.
@@ -35,7 +35,7 @@ Requires Python 3.12 or later and `mcp` 1.0 or later; developed against 2.2.0.
 ```python
 from mcp import types
 from mcp.server import Server
-from mcp_uds import serve_unix_forever
+from mcp_unix_socket import serve_unix_forever
 
 server = Server("my-server")
 
@@ -61,7 +61,7 @@ so a stale socket cannot outlive a login and no other user can traverse it.
 | --- | --- | --- |
 | `server` | required | An `mcp.server.Server` with its handlers already registered. |
 | `socket_path` | required | Where to bind. An existing file at the path is replaced if nothing is listening on it. |
-| `server_name` | `"mcp-uds"` | Reported to the client in `serverInfo.name` during initialize. |
+| `server_name` | `"mcp-unix-socket"` | Reported to the client in `serverInfo.name` during initialize. |
 | `server_version` | `"0.1.0"` | Reported in `serverInfo.version`. Set it to your server's version, not this package's. |
 | `require_same_uid` | `True` | Close a connection whose peer uid differs from this process's. See Security. |
 
@@ -188,7 +188,7 @@ you want the file cleaned up on `SIGTERM`.
 
 ## Logging
 
-The package logs to the `mcp_uds` logger and never configures logging itself,
+The package logs to the `mcp_unix_socket` logger and never configures logging itself,
 so a host application's handlers and levels are left alone. Nothing is emitted
 above DEBUG on a healthy connection; a refused peer logs a warning naming both
 uids, and a failed session logs an error with the traceback.
