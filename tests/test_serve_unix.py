@@ -37,7 +37,7 @@ def build_server() -> Server:
             ]
         )
 
-    server.add_request_handler("tools/list", types.ListToolsRequest, handle_list_tools)
+    server.add_request_handler("tools/list", types.PaginatedRequestParams, handle_list_tools)
     return server
 
 

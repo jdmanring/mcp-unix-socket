@@ -44,7 +44,7 @@ async def handle_list_tools(_req, _params):
         tools=[types.Tool(name="ping", description="ping", inputSchema={"type": "object"})]
     )
 
-server.add_request_handler("tools/list", types.ListToolsRequest, handle_list_tools)
+server.add_request_handler("tools/list", types.PaginatedRequestParams, handle_list_tools)
 
 serve_unix_forever(server, "/run/user/1000/my-server.sock", server_name="my-server")
 ```
@@ -144,7 +144,11 @@ knowing if you port a transport of your own:
 Tool registration changed too, though that is a server concern rather than a
 transport one: the `@server.list_tools()` decorators are gone, replaced by
 `Server.add_request_handler`, and a handler returns a concrete result type
-rather than a `ServerResult` wrapper.
+rather than a `ServerResult` wrapper. Its middle argument is the **params**
+model, not the request model. Passing `CallToolRequest` where
+`CallToolRequestParams` belongs makes every call to that tool fail validation
+with `-32602 Invalid request parameters`, and the mistake hides on `tools/list`,
+whose params are absent and so are never validated.
 
 ## Status
 
