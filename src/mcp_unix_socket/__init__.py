@@ -22,6 +22,8 @@ from ._local import (
 )
 from ._peercred import PeerCredentialUnavailable, peer_uid
 from ._serve import (
+    MAX_SOCKET_PATH_BYTES,
+    SocketPathTooLong,
     DEFAULT_MAX_MESSAGE_BYTES,
     SocketInUse,
     serve_unix,
@@ -34,7 +36,9 @@ __all__ = [
     "IS_WINDOWS",
     "PeerCredentialUnavailable",
     "principals_with_access",
+    "MAX_SOCKET_PATH_BYTES",
     "SocketInUse",
+    "SocketPathTooLong",
     "UDSReadStream",
     "UDSWriteStream",
     "open_local_connection",

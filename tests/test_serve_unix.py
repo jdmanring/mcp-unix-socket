@@ -133,6 +133,12 @@ async def _serve_on(tmp_path, name: str, **kwargs):
     for _ in range(100):
         if os.path.exists(socket_path):
             return task, socket_path
+        # The server raising is the informative outcome, and polling for a file
+        # cannot see it: every failure reads as "never created". On macOS that
+        # turned "AF_UNIX path too long" into a blank timeout in 13 tests.
+        if task.done():
+            task.result()
+            raise AssertionError("the server returned without creating a socket")
         await asyncio.sleep(0.05)
     task.cancel()
     raise AssertionError("the socket was never created")

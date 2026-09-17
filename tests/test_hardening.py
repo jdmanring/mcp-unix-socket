@@ -18,7 +18,9 @@ from mcp.server import Server
 from mcp_unix_socket import (
     DEFAULT_MAX_MESSAGE_BYTES,
     IS_WINDOWS,
+    MAX_SOCKET_PATH_BYTES,
     SocketInUse,
+    SocketPathTooLong,
     open_local_connection,
     peer_uid,
     principals_with_access,
@@ -292,3 +294,15 @@ def test_an_unrestrictable_token_file_refuses_to_be_written(tmp_path, monkeypatc
     monkeypatch.delenv("USERNAME", raising=False)
     with pytest.raises(PermissionError):
         _write_secret(tmp_path / "t.token", "secret")
+
+
+@unix_only
+async def test_an_overlong_socket_path_says_so(tmp_path):
+    # Binding one raises a bare OSError naming no limit, and a caller polling
+    # for the socket file sees only that it never appeared. macOS puts the
+    # default temporary directory ~100 bytes deep, so this is reachable with an
+    # ordinary path rather than a contrived one.
+    too_long = str(tmp_path / ("d" * MAX_SOCKET_PATH_BYTES) / "over.sock")
+    with pytest.raises(SocketPathTooLong) as caught:
+        await asyncio.wait_for(serve_unix(build_server(), too_long), timeout=5)
+    assert str(MAX_SOCKET_PATH_BYTES) in str(caught.value)

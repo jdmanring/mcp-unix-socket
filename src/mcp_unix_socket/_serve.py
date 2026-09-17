@@ -6,6 +6,7 @@ import logging
 import os
 import secrets
 import socket
+import stat
 import sys
 import traceback
 
@@ -43,6 +44,17 @@ def _socket_is_live(socket_path: str) -> bool:
     one by stat alone, and the difference decides whether removing it is
     recovery or sabotage. Connecting is the only way to ask.
     """
+    try:
+        if not stat.S_ISSOCK(os.stat(socket_path).st_mode):
+            # Nothing can be listening on a path that is not a socket, and the
+            # errno for connecting to one is not portable: Linux answers
+            # ECONNREFUSED, which reads as stale, while macOS answers ENOTSOCK,
+            # which the catch-all below reads as live. Measured on 26.5.2.
+            # Deciding by file type asks the question directly.
+            return False
+    except OSError:
+        return False
+
     probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         probe.settimeout(0.5)
@@ -58,6 +70,28 @@ def _socket_is_live(socket_path: str) -> bool:
         return True
     finally:
         probe.close()
+
+
+# sun_path in struct sockaddr_un, minus the terminating NUL. Linux gives 108
+# bytes, macOS and the BSDs 104. Measured on macOS 26.5.2 (x86_64): binding a
+# 124-byte path raises OSError("AF_UNIX path too long") with nothing naming the
+# limit, and the default temporary directory there is already ~100 bytes deep,
+# so an ordinary path under TMPDIR overruns it.
+MAX_SOCKET_PATH_BYTES = 107 if sys.platform.startswith("linux") else 103
+
+
+class SocketPathTooLong(ValueError):
+    """The path is longer than sockaddr_un can carry on this platform."""
+
+
+def _check_socket_path_length(socket_path: str) -> None:
+    encoded = os.fsencode(socket_path)
+    if len(encoded) <= MAX_SOCKET_PATH_BYTES:
+        return
+    raise SocketPathTooLong(
+        f"socket path is {len(encoded)} bytes; {sys.platform} allows "
+        f"{MAX_SOCKET_PATH_BYTES}. Use a shorter directory: {socket_path}"
+    )
 
 
 def _prepare_socket_path(socket_path: str) -> None:
@@ -189,6 +223,7 @@ async def serve_unix(
             except (OSError, RuntimeError, asyncio.CancelledError):
                 pass
 
+    _check_socket_path_length(socket_path)
     _prepare_socket_path(socket_path)
 
     # cleanup_socket arrived in 3.13 and this package supports 3.12, so the
