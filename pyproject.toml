@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "Serve a Model Context Protocol server over a Unix domain socket"
 readme = "README.md"
 requires-python = ">=3.12"
-license = { text = "MIT" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = ["mcp>=1.0"]
 
 [project.urls]

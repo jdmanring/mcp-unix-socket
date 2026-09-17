@@ -22,23 +22,90 @@ to the stdio binding, carried over `AF_UNIX`.
 
 ## Install
 
+Not on PyPI yet.
+
 ```sh
-uv add mcp-uds
+uv add "mcp-uds @ git+https://github.com/jdmanring/mcp-uds"
 ```
 
-## Use
+Requires Python 3.12 or later and `mcp` 1.0 or later; developed against 2.2.0.
+
+## Serve
 
 ```python
+from mcp import types
 from mcp.server import Server
 from mcp_uds import serve_unix_forever
 
 server = Server("my-server")
-# register tools on `server` as usual
+
+async def handle_list_tools(_req, _params):
+    return types.ListToolsResult(
+        tools=[types.Tool(name="ping", description="ping", inputSchema={"type": "object"})]
+    )
+
+server.add_request_handler("tools/list", types.ListToolsRequest, handle_list_tools)
 
 serve_unix_forever(server, "/run/user/1000/my-server.sock", server_name="my-server")
 ```
 
 `serve_unix` is the async form, for when you already have a running loop.
+Neither creates the parent directory; the socket path must sit somewhere that
+already exists.
+
+Put the socket under `$XDG_RUNTIME_DIR` (`/run/user/<uid>`) rather than `/tmp`.
+It is a tmpfs owned by the user, mode 0700, cleared when the last session ends,
+so a stale socket cannot outlive a login and no other user can traverse it.
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `server` | required | An `mcp.server.Server` with its handlers already registered. |
+| `socket_path` | required | Where to bind. An existing file at the path is replaced if nothing is listening on it. |
+| `server_name` | `"mcp-uds"` | Reported to the client in `serverInfo.name` during initialize. |
+| `server_version` | `"0.1.0"` | Reported in `serverInfo.version`. Set it to your server's version, not this package's. |
+| `require_same_uid` | `True` | Close a connection whose peer uid differs from this process's. See Security. |
+
+## Connect
+
+No MCP client speaks `AF_UNIX` directly, because the transport is not one of
+the two the specification standardises. The framing is byte-identical to
+stdio, so `socat` bridges the two with no adapter code:
+
+```sh
+socat - UNIX-CONNECT:/run/user/1000/my-server.sock
+```
+
+That is a working stdio MCP server on its own stdin and stdout, which is what
+a client configuration wants as its `command`:
+
+```json
+{
+  "mcpServers": {
+    "my-server": {
+      "command": "socat",
+      "args": ["-", "UNIX-CONNECT:/run/user/1000/my-server.sock"]
+    }
+  }
+}
+```
+
+The client's lifetime then governs the bridge, not the server: the server
+keeps running, and a second client gets its own `socat` and its own session.
+That is the property stdio cannot give you.
+
+If the socket is absent, `socat` exits non-zero at once and the client reports
+the server as failed to start, which is the behaviour you want. To check a
+server by hand without a client, send the three opening messages:
+
+```sh
+printf '%s\n' \
+ '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}' \
+ '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+ '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+ | socat - UNIX-CONNECT:/run/user/1000/my-server.sock
+```
+
+An initialize result and a tool list come back on stdout.
 
 ## Security
 
@@ -86,8 +153,13 @@ ported to the current SDK. The framing, the permission mode and the peer check
 are unchanged from the original; the three fixes above were needed to make it
 run against `mcp` 2.x.
 
-Tests cover an initialize and `tools/list` round trip over a real socket, the
-0600 mode, and recovery from a stale socket file left by a previous process.
+Seven tests, all over a real socket rather than a mock: an initialize and
+`tools/list` round trip, the 0600 mode, recovery from a stale socket file left
+by a previous process, a malformed frame not ending the session, two clients
+served concurrently, that the package never calls `logging.basicConfig`, and
+the cancellation case in Known issues below. CI runs them on Linux and macOS
+across CPython 3.12 and 3.13; the macOS leg is deliberate, because it is the
+platform where no peer credential is available.
 
 ## Logging
 
@@ -103,8 +175,9 @@ connected.** Closing an asyncio server waits for its active handlers, and an
 MCP handler sits blocked reading from an idle client. The listener here
 cancels its sessions before closing and its shutdown path performs no awaits,
 which removes the indefinite hang seen with `async with server`, but the task
-still does not complete within five seconds in that state. The test that
-exposes this is kept in the suite as an expected failure rather than removed.
+still does not complete within five seconds in that state (measured against
+`mcp` 2.2.0 on CPython 3.13). The test that exposes it is kept in the suite as
+an expected failure rather than removed.
 
 Until it is resolved, shut the process down rather than relying on cancelling
 the task inside a longer-lived program, and close client connections first
@@ -112,4 +185,4 @@ where you control them.
 
 ## Licence
 
-MIT
+Apache-2.0, matching the project this transport was extracted from.
