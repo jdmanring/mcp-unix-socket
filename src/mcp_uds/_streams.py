@@ -1,0 +1,184 @@
+"""Stream adapters presenting a Unix socket as MCP read/write streams."""
+
+import asyncio
+import json
+import logging
+from collections.abc import AsyncGenerator, AsyncIterator
+from types import TracebackType
+
+from mcp.shared.message import SessionMessage
+from mcp.types import JSONRPCMessage
+from pydantic import TypeAdapter
+
+# JSONRPCMessage is a union alias in the 2.x SDK rather than a model, so a
+# validating adapter is the supported way to build one from decoded JSON.
+_MESSAGE_ADAPTER: TypeAdapter = TypeAdapter(JSONRPCMessage)
+
+logger = logging.getLogger("mcp_uds")
+
+__all__ = ["UDSReadStream", "UDSWriteStream"]
+
+
+class UDSReadStream:
+    """
+    UDS Read Stream that satisfies the MCP BaseSession interface.
+    Uses an asyncio.Queue to buffer messages read from an asyncio.StreamReader.
+    """
+
+    def __init__(self, reader: asyncio.StreamReader) -> None:
+        self._reader = reader
+        self._queue: asyncio.Queue[SessionMessage | None] = asyncio.Queue(maxsize=100)
+        self._read_task: asyncio.Task | None = None
+
+    async def __aenter__(self) -> "UDSReadStream":
+        """Start the background read loop upon entering the context, ensuring it only runs once."""
+        if self._read_task is None or self._read_task.done():
+            self._read_task = asyncio.create_task(self._read_loop())
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        """Ensure the background task is cancelled and queue is closed."""
+        if self._read_task:
+            self._read_task.cancel()
+            try:
+                await self._read_task
+            except asyncio.CancelledError:
+                pass
+        # Signal EOF to the consumer
+        await self._queue.put(None)
+
+    async def _read_loop(self) -> None:
+        """
+        Background loop that reads raw bytes from the UDS socket,
+        deserializes them into SessionMessages, and pushes them into the queue.
+        """
+        try:
+            while True:
+                # Read until newline as per the serialization requirement
+                line = await self._reader.readline()
+                if not line:
+                    # Socket closed
+                    break
+
+                try:
+                    # Decode and parse the JSON wire format
+                    data = json.loads(line.decode("utf-8"))
+                    # Wrap in SessionMessage to avoid AttributeError in consumer
+                    rpc_message = _MESSAGE_ADAPTER.validate_python(data)
+                    message = SessionMessage(message=rpc_message)
+                    await self._queue.put(message)
+                except (
+                    json.JSONDecodeError,
+                    UnicodeDecodeError,
+                    TypeError,
+                    ValueError,
+                ) as e:
+                    logger.error(f"Failed to deserialize MCP message: {e}")
+                    continue
+        except asyncio.CancelledError:
+            # Normal shutdown via __aexit__
+            raise
+        except (OSError, RuntimeError) as e:
+            logger.exception(f"Unexpected error in UDS read loop: {e}")
+        finally:
+            # Signal the receiver that no more messages are coming
+            await self._queue.put(None)
+
+    async def aclose(self) -> None:
+        """Stop the read loop. The 2.x server runner closes streams itself."""
+        if self._read_task is not None and not self._read_task.done():
+            self._read_task.cancel()
+            try:
+                await self._read_task
+            except (asyncio.CancelledError, Exception):
+                pass
+        self._read_task = None
+
+    def __aiter__(self) -> AsyncIterator[SessionMessage]:
+        """Returns an async generator that yields messages from the queue."""
+
+        async def _gen() -> AsyncGenerator[SessionMessage, None]:
+            while True:
+                item = await self._queue.get()
+                if item is None:
+                    break
+                yield item
+
+        return _gen()
+
+    async def __anext__(self) -> SessionMessage:
+        """Implementation for compatibility with older async iterator patterns."""
+        item = await self._queue.get()
+        if item is None:
+            raise StopAsyncIteration
+        return item
+
+
+class UDSWriteStream:
+    """
+    UDS Write Stream that satisfies the MCP BaseSession interface.
+    Handles serialization of SessionMessages to JSON-lines format.
+    """
+
+    def __init__(self, writer: asyncio.StreamWriter) -> None:
+        self._writer = writer
+
+    async def __aenter__(self) -> "UDSWriteStream":
+        """Enter context; essentially a no-op but required for symmetry."""
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        """Ensure the writer is properly closed."""
+        try:
+            if self._writer:
+                self._writer.close()
+                await self._writer.wait_closed()
+        except (OSError, RuntimeError) as e:
+            logger.error(f"Error closing UDS write stream: {e}")
+
+    async def aclose(self) -> None:
+        """Flush and close the underlying writer, tolerating an already-closed one."""
+        try:
+            if not self._writer.is_closing():
+                await self._writer.drain()
+        except (OSError, RuntimeError, ConnectionError):
+            pass
+
+    async def send(self, message: SessionMessage) -> None:
+        """
+        Serializes the SessionMessage to JSON and writes it to the socket.
+        """
+        try:
+            # Robust payload extraction to avoid AttributeError
+            if hasattr(message, "message"):
+                payload_obj = message.message
+            elif isinstance(message, dict) and "message" in message:
+                payload_obj = message["message"]
+            else:
+                payload_obj = message
+
+            # Use .model_dump_json() if it's a Pydantic model, otherwise fallback to json.dumps
+            if hasattr(payload_obj, "model_dump_json"):
+                serialized = payload_obj.model_dump_json()
+            else:
+                serialized = json.dumps(payload_obj)
+
+            payload = (serialized + "\n").encode("utf-8")
+
+            self._writer.write(payload)
+            await self._writer.drain()
+        except (OSError, RuntimeError, AttributeError) as e:
+            logger.error(f"Failed to send MCP message: {e}")
+            raise ConnectionError(f"UDS write failure: {e}") from e
+
+
