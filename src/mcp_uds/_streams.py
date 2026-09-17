@@ -86,18 +86,35 @@ class UDSReadStream:
         except (OSError, RuntimeError) as e:
             logger.exception(f"Unexpected error in UDS read loop: {e}")
         finally:
-            # Signal the receiver that no more messages are coming
-            await self._queue.put(None)
+            # Signal the receiver that no more messages are coming. put_nowait
+            # because a bounded queue that is already full would otherwise make
+            # shutdown wait on a consumer that may itself be shutting down.
+            try:
+                self._queue.put_nowait(None)
+            except asyncio.QueueFull:
+                logger.debug("queue full at shutdown; consumer already stopped")
 
     async def aclose(self) -> None:
-        """Stop the read loop. The 2.x server runner closes streams itself."""
-        if self._read_task is not None and not self._read_task.done():
-            self._read_task.cancel()
-            try:
-                await self._read_task
-            except (asyncio.CancelledError, Exception):
-                pass
+        """
+        Stop the read loop. The 2.x server runner closes streams itself.
+
+        Awaiting a task we cancelled raises CancelledError from that task, which
+        is expected and is not this coroutine being cancelled. It is suppressed
+        only when our own cancellation is not also pending, so a caller
+        cancelling us is never swallowed.
+        """
+        task = self._read_task
         self._read_task = None
+        if task is None or task.done():
+            return
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            if asyncio.current_task() is not None and asyncio.current_task().cancelling() > 0:
+                raise
+        except (OSError, RuntimeError) as error:
+            logger.debug("read loop ended with %s", error)
 
     def __aiter__(self) -> AsyncIterator[SessionMessage]:
         """Returns an async generator that yields messages from the queue."""

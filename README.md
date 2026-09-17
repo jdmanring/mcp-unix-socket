@@ -89,6 +89,27 @@ run against `mcp` 2.x.
 Tests cover an initialize and `tools/list` round trip over a real socket, the
 0600 mode, and recovery from a stale socket file left by a previous process.
 
+## Logging
+
+The package logs to the `mcp_uds` logger and never configures logging itself,
+so a host application's handlers and levels are left alone. Nothing is emitted
+above DEBUG on a healthy connection; a refused peer logs a warning naming both
+uids, and a failed session logs an error with the traceback.
+
+## Known issues
+
+**Cancelling the serve task does not settle promptly while a client is
+connected.** Closing an asyncio server waits for its active handlers, and an
+MCP handler sits blocked reading from an idle client. The listener here
+cancels its sessions before closing and its shutdown path performs no awaits,
+which removes the indefinite hang seen with `async with server`, but the task
+still does not complete within five seconds in that state. The test that
+exposes this is kept in the suite as an expected failure rather than removed.
+
+Until it is resolved, shut the process down rather than relying on cancelling
+the task inside a longer-lived program, and close client connections first
+where you control them.
+
 ## Licence
 
 MIT

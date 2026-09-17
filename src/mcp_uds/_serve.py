@@ -19,6 +19,7 @@ logger = logging.getLogger("mcp_uds")
 __all__ = ["serve_unix", "serve_unix_forever"]
 
 
+
 def _peer_uid(writer: asyncio.StreamWriter) -> int | None:
     """
     The uid of the connecting process, or None when the platform cannot report
@@ -51,7 +52,15 @@ async def serve_unix(
     The socket is created with mode 0600 and, by default, a connection whose
     peer uid differs from this process's is closed before any message is read.
     """
+    # asyncio's server waits for every active handler when it closes, and a
+    # handler sits blocked reading from an idle client. Without tracking them
+    # here, shutdown never completes while a client is connected.
+    sessions: set[asyncio.Task[None]] = set()
+
     async def handle_connection(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        current = asyncio.current_task()
+        if current is not None:
+            sessions.add(current)
         if require_same_uid:
             try:
                 uid = _peer_uid(writer)
@@ -84,13 +93,20 @@ async def serve_unix(
                         ),
                     ),
                 )
-        except BaseException:
+        except asyncio.CancelledError:
+            # The server is shutting down. Swallowing this would leave the
+            # connection task uncancellable.
+            raise
+        except Exception:
+            # One failed session must not take down the listener.
             logger.error("session error: %s", traceback.format_exc())
         finally:
+            if current is not None:
+                sessions.discard(current)
             try:
                 writer.close()
                 await writer.wait_closed()
-            except (OSError, RuntimeError):
+            except (OSError, RuntimeError, asyncio.CancelledError):
                 pass
 
     # A stale socket file from a previous process would make bind fail.
@@ -105,8 +121,27 @@ async def serve_unix(
     os.chmod(socket_path, 0o600)
     logger.info("listening on %s (mode 0600)", socket_path)
 
-    async with instance:
+    try:
         await instance.serve_forever()
+    finally:
+        # Shutdown runs while this coroutine is already being cancelled, so it
+        # must not await: the first suspension point would abandon the rest of
+        # the cleanup. Closing the server and cancelling the sessions are both
+        # synchronous, and the loop reaps the cancelled tasks afterwards.
+        #
+        # Order matters. asyncio's server waits for active handlers when it
+        # closes, and a handler sits blocked reading from an idle client, so
+        # the sessions are cancelled first. `async with instance` is not used
+        # for the same reason: its exit would wait on those handlers.
+        for session in list(sessions):
+            session.cancel()
+        sessions.clear()
+        instance.close()
+        # asyncio does not unlink the socket file when the server closes.
+        try:
+            os.unlink(socket_path)
+        except OSError:
+            pass
 
 
 def serve_unix_forever(server: Server, socket_path: str, **kwargs: object) -> None:
