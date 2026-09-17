@@ -68,7 +68,7 @@ so a stale socket cannot outlive a login and no other user can traverse it.
 ## Connect
 
 No MCP client speaks `AF_UNIX` directly, because the transport is not one of
-the two the specification standardises. The framing is byte-identical to
+the two the specification standardizes. The framing is byte-identical to
 stdio, so `socat` bridges the two with no adapter code:
 
 ```sh
@@ -94,7 +94,7 @@ keeps running, and a second client gets its own `socat` and its own session.
 That is the property stdio cannot give you.
 
 If the socket is absent, `socat` exits non-zero at once and the client reports
-the server as failed to start, which is the behaviour you want. To check a
+the server as failed to start, which is the behavior you want. To check a
 server by hand without a client, send the three opening messages:
 
 ```sh
@@ -161,7 +161,7 @@ Seven tests, all over a real socket rather than a mock: an initialize and
 `tools/list` round trip, the 0600 mode, recovery from a stale socket file left
 by a previous process, a malformed frame not ending the session, two clients
 served concurrently, that the package never calls `logging.basicConfig`, and
-that cancelling the serve task settles within a second while a client is still
+that canceling the serve task settles within a second while a client is still
 connected, with the socket file unlinked. CI runs them on Linux and macOS
 across CPython 3.12 and 3.13; the macOS leg is deliberate, because it is the
 platform where no peer credential is available.
@@ -178,7 +178,7 @@ On cancellation that method runs `close()` and then awaits `wait_closed()`
 before the caller ever sees the `CancelledError`, and `wait_closed` waits for
 every active handler. An MCP handler blocked reading from an idle client never
 returns, so the await never finishes and no cleanup after it runs. Waiting on
-an event nobody sets gives the same behaviour with the cancellation delivered
+an event nobody sets gives the same behavior with the cancellation delivered
 to the code that can act on it.
 
 `serve_unix_forever` does not install a `SIGTERM` handler. The default
@@ -193,6 +193,6 @@ so a host application's handlers and levels are left alone. Nothing is emitted
 above DEBUG on a healthy connection; a refused peer logs a warning naming both
 uids, and a failed session logs an error with the traceback.
 
-## Licence
+## License
 
 Apache-2.0, matching the project this transport was extracted from.
