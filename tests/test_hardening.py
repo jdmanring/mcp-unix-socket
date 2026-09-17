@@ -1,0 +1,273 @@
+"""
+The failure modes found by probing the transport rather than reading it.
+
+Each test here corresponds to a defect that was present and is now fixed, so
+each should fail if the guard it covers is removed.
+"""
+
+import asyncio
+import json
+import os
+import socket
+import sys
+
+import pytest
+from mcp import types
+from mcp.server import Server
+
+from mcp_unix_socket import (
+    DEFAULT_MAX_MESSAGE_BYTES,
+    SocketInUse,
+    open_local_connection,
+    peer_uid,
+    serve_unix,
+)
+
+BIG = 200_000
+
+# Applied to the Unix-socket tests individually rather than as a module mark,
+# so the loopback tests below still run on Windows, which is the platform they
+# exist for.
+unix_only = pytest.mark.skipif(
+    sys.platform == "win32", reason="Unix domain sockets are not available on Windows"
+)
+
+
+def build_server(payload_size: int = BIG) -> Server:
+    server = Server("hardening")
+
+    async def handle_list_tools(_req, _params):
+        return types.ListToolsResult(
+            tools=[types.Tool(name="big", description="b", inputSchema={"type": "object"})]
+        )
+
+    async def handle_call_tool(_req, params):
+        received = len(json.dumps(params.arguments or {}))
+        return types.CallToolResult(
+            content=[types.TextContent(type="text", text="x" * payload_size + f"|{received}")]
+        )
+
+    server.add_request_handler("tools/list", types.PaginatedRequestParams, handle_list_tools)
+    server.add_request_handler("tools/call", types.CallToolRequestParams, handle_call_tool)
+    return server
+
+
+async def serve_on(tmp_path, name, **kwargs):
+    path = str(tmp_path / name)
+    task = asyncio.create_task(serve_unix(build_server(), path, **kwargs))
+    for _ in range(100):
+        if os.path.exists(path):
+            return task, path
+        await asyncio.sleep(0.05)
+    task.cancel()
+    raise AssertionError("the socket was never created")
+
+
+async def send(writer, payload):
+    writer.write((json.dumps(payload) + "\n").encode())
+    await writer.drain()
+
+
+async def recv(reader):
+    return json.loads(await asyncio.wait_for(reader.readline(), timeout=10))
+
+
+async def handshake(reader, writer):
+    await send(writer, {
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                   "clientInfo": {"name": "probe", "version": "1"}},
+    })
+    result = await recv(reader)
+    await send(writer, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+    return result
+
+
+@unix_only
+async def test_a_message_larger_than_the_asyncio_default_survives_both_directions(tmp_path):
+    # asyncio's stream default is 64 KiB and readline RAISES past it rather
+    # than truncating. Before the limit was raised, one ordinary tool result
+    # killed the read loop with a ValueError nothing caught, and the session
+    # went silent with no error to the client.
+    task, path = await serve_on(tmp_path, "big.sock")
+    try:
+        reader, writer = await open_local_connection(path)
+        await handshake(reader, writer)
+        blob = "y" * BIG
+        await send(writer, {
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": "big", "arguments": {"blob": blob}},
+        })
+        result = await recv(reader)
+        text = result["result"]["content"][0]["text"]
+        assert len(text) > BIG, "the large response came back short"
+        # The server saw the whole inbound message, not a prefix of it.
+        assert int(text.rsplit("|", 1)[1]) > BIG
+        writer.close()
+    finally:
+        task.cancel()
+
+
+@unix_only
+async def test_the_client_helper_defaults_to_the_servers_limit(tmp_path):
+    # The limit binds whichever side is reading, so a client left on the 64 KiB
+    # default cannot read a response the server was willing to send. The helper
+    # exists so a caller does not have to know that.
+    task, path = await serve_on(tmp_path, "limit.sock")
+    try:
+        reader, writer = await open_local_connection(path)
+        assert reader._limit == DEFAULT_MAX_MESSAGE_BYTES
+        writer.close()
+
+        bare_reader, bare_writer = await asyncio.open_unix_connection(path)
+        assert bare_reader._limit == 64 * 1024, "asyncio's default moved; the helper's point changes"
+        bare_writer.close()
+    finally:
+        task.cancel()
+
+
+@unix_only
+async def test_a_second_server_will_not_steal_a_live_socket(tmp_path):
+    # The socket file left by a dead process and the one held by a running
+    # server look identical to stat. Unlinking unconditionally meant starting a
+    # second instance silently detached the first, which kept running unreachable.
+    task, path = await serve_on(tmp_path, "busy.sock")
+    try:
+        # wait_for, not a bare await: without the guard the second server
+        # binds and serves forever, and a test that hangs on a regression
+        # gives CI a timeout instead of a failure.
+        with pytest.raises(SocketInUse):
+            await asyncio.wait_for(serve_unix(build_server(), path), timeout=5)
+        # The incumbent is untouched and still serving.
+        assert os.path.exists(path)
+        reader, writer = await open_local_connection(path)
+        assert "result" in await handshake(reader, writer)
+        writer.close()
+    finally:
+        task.cancel()
+
+
+@unix_only
+async def test_a_stale_socket_file_is_still_replaced(tmp_path):
+    # The other half of the same guard: refusing to remove a LIVE socket must
+    # not turn into refusing to start after a crash.
+    path = str(tmp_path / "stale.sock")
+    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    dead.bind(path)
+    dead.close()  # bound, never listening: what a killed process leaves
+    assert os.path.exists(path)
+
+    task = asyncio.create_task(serve_unix(build_server(), path))
+    try:
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if not task.done():
+                try:
+                    reader, writer = await open_local_connection(path)
+                except (ConnectionRefusedError, FileNotFoundError):
+                    continue
+                assert "result" in await handshake(reader, writer)
+                writer.close()
+                return
+        raise AssertionError("never started over the stale file")
+    finally:
+        task.cancel()
+
+
+@unix_only
+async def test_a_connection_without_the_token_is_refused(tmp_path):
+    task, path = await serve_on(tmp_path, "auth.sock", auth_token="s3cret")
+    try:
+        reader, writer = await asyncio.open_unix_connection(path)
+        await send(writer, {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                       "clientInfo": {"name": "p", "version": "1"}}})
+        # Refused before any message is processed: EOF, not a JSON-RPC error.
+        assert await asyncio.wait_for(reader.readline(), timeout=5) == b""
+        writer.close()
+    finally:
+        task.cancel()
+
+
+@unix_only
+async def test_a_connection_with_the_token_is_served(tmp_path):
+    task, path = await serve_on(tmp_path, "auth-ok.sock", auth_token="s3cret")
+    try:
+        reader, writer = await open_local_connection(path, auth_token="s3cret")
+        assert "result" in await handshake(reader, writer)
+        writer.close()
+    finally:
+        task.cancel()
+
+
+def test_the_peer_uid_of_our_own_socket_is_us():
+    # The check that refuses another user's connection is only worth anything
+    # if it reports the right uid for a known peer. A socketpair is one.
+    left, right = socket.socketpair(socket.AF_UNIX)
+    try:
+        assert peer_uid(left) == os.getuid()
+        assert peer_uid(right) == os.getuid()
+    finally:
+        left.close()
+        right.close()
+
+
+async def test_the_loopback_transport_authenticates_and_serves(tmp_path):
+    # This is the Windows path. It runs here so it is exercised rather than
+    # merely compiled: on Windows the only difference is that serve_local
+    # selects it, and that selection is one branch.
+    from mcp_unix_socket import serve_loopback
+
+    endpoint = str(tmp_path / "win")
+    task = asyncio.create_task(serve_loopback(build_server(), endpoint))
+    try:
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if os.path.exists(f"{endpoint}.port"):
+                break
+        assert os.path.exists(f"{endpoint}.port"), "the port file was never written"
+        assert os.path.exists(f"{endpoint}.token"), "the token file was never written"
+
+        reader, writer = await open_local_connection(endpoint, loopback=True)
+        assert "result" in await handshake(reader, writer)
+        writer.close()
+    finally:
+        task.cancel()
+
+
+async def test_the_loopback_token_file_is_not_readable_by_other_users(tmp_path):
+    from mcp_unix_socket import serve_loopback
+
+    endpoint = str(tmp_path / "perm")
+    task = asyncio.create_task(serve_loopback(build_server(), endpoint))
+    try:
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if os.path.exists(f"{endpoint}.token"):
+                break
+        mode = os.stat(f"{endpoint}.token").st_mode
+        # The token is the whole access control on this transport; a readable
+        # one hands the connection to any local process.
+        assert not mode & 0o077, oct(mode)
+    finally:
+        task.cancel()
+
+
+async def test_a_loopback_connection_without_the_token_is_refused(tmp_path):
+    from mcp_unix_socket import serve_loopback
+
+    endpoint = str(tmp_path / "noauth")
+    task = asyncio.create_task(serve_loopback(build_server(), endpoint))
+    try:
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if os.path.exists(f"{endpoint}.port"):
+                break
+        port = int(open(f"{endpoint}.port").read().strip())
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(b"not-the-token\n")
+        await writer.drain()
+        assert await asyncio.wait_for(reader.readline(), timeout=5) == b""
+        writer.close()
+    finally:
+        task.cancel()

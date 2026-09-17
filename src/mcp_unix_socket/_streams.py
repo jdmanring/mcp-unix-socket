@@ -60,7 +60,16 @@ class UDSReadStream:
         try:
             while True:
                 # Read until newline as per the serialization requirement
-                line = await self._reader.readline()
+                try:
+                    line = await self._reader.readline()
+                except ValueError as error:
+                    # asyncio raises rather than truncating when a line exceeds
+                    # the stream limit, and the reader is then positioned mid
+                    # message with no way to find the next boundary. Ending the
+                    # session is the honest response; continuing would parse
+                    # the tail of one message as the whole of the next.
+                    logger.error("message exceeded the stream limit, ending session: %s", error)
+                    break
                 if not line:
                     # Socket closed
                     break

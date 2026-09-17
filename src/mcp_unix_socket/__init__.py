@@ -13,8 +13,28 @@ This package does that: newline-delimited JSON-RPC over a Unix socket, with the
 socket created 0600 and the peer's uid checked before the first message.
 """
 
-from ._serve import serve_unix, serve_unix_forever
+from ._local import IS_WINDOWS, open_local_connection, serve_local, serve_loopback
+from ._peercred import PeerCredentialUnavailable, peer_uid
+from ._serve import (
+    DEFAULT_MAX_MESSAGE_BYTES,
+    SocketInUse,
+    serve_unix,
+    serve_unix_forever,
+)
 from ._streams import UDSReadStream, UDSWriteStream
 
-__all__ = ["UDSReadStream", "UDSWriteStream", "serve_unix", "serve_unix_forever"]
+__all__ = [
+    "DEFAULT_MAX_MESSAGE_BYTES",
+    "IS_WINDOWS",
+    "PeerCredentialUnavailable",
+    "SocketInUse",
+    "UDSReadStream",
+    "UDSWriteStream",
+    "open_local_connection",
+    "peer_uid",
+    "serve_local",
+    "serve_loopback",
+    "serve_unix",
+    "serve_unix_forever",
+]
 __version__ = "0.1.0"

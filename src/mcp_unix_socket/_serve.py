@@ -1,10 +1,11 @@
 """Serving an MCP server over a Unix domain socket."""
 
 import asyncio
+import inspect
 import logging
 import os
+import secrets
 import socket
-import struct
 import sys
 import traceback
 
@@ -12,27 +13,81 @@ from mcp.server import Server
 from mcp.server.lowlevel.server import NotificationOptions
 from mcp.server.models import InitializationOptions
 
+from ._peercred import PeerCredentialUnavailable, peer_uid
 from ._streams import UDSReadStream, UDSWriteStream
 
 logger = logging.getLogger("mcp_unix_socket")
 
-__all__ = ["serve_unix", "serve_unix_forever"]
+__all__ = ["DEFAULT_MAX_MESSAGE_BYTES", "SocketInUse", "serve_unix", "serve_unix_forever"]
+
+# asyncio's stream default is 64 KiB, which a single tool result exceeds
+# routinely: a file read, a search result, a directory listing. A message over
+# the limit raises rather than truncating, so the limit is a hard ceiling on
+# message size and not a buffer hint.
+DEFAULT_MAX_MESSAGE_BYTES = 32 * 1024 * 1024
+
+# Long enough for a session to finish a tool call it has already started,
+# short enough that a wedged one does not hold shutdown open.
+_DRAIN_TIMEOUT_SECONDS = 5.0
 
 
+class SocketInUse(OSError):
+    """Another process is already listening on the socket path."""
 
-def _peer_uid(writer: asyncio.StreamWriter) -> int | None:
+
+def _socket_is_live(socket_path: str) -> bool:
     """
-    The uid of the connecting process, or None when the platform cannot report
-    it. SO_PEERCRED is a Linux interface; other platforms carry the credential
-    differently or not at all, and a transport that refused every connection on
-    those platforms would be worse than one that declines to check.
+    Whether something is accepting connections on `socket_path`.
+
+    A socket file left by a killed process is indistinguishable from a live
+    one by stat alone, and the difference decides whether removing it is
+    recovery or sabotage. Connecting is the only way to ask.
     """
-    sock = writer.get_extra_info("socket")
-    if sock is None or not hasattr(socket, "SO_PEERCRED"):
-        return None
-    creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iii"))
-    _pid, uid, _gid = struct.unpack("iii", creds)
-    return uid
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        probe.settimeout(0.5)
+        probe.connect(socket_path)
+        return True
+    except (ConnectionRefusedError, FileNotFoundError):
+        # Refused means bound but unattended: a stale file from a dead process.
+        return False
+    except OSError:
+        # Anything else (a timeout, a permission error) leaves the question
+        # open, and an open question is not licence to delete another
+        # process's socket.
+        return True
+    finally:
+        probe.close()
+
+
+def _prepare_socket_path(socket_path: str) -> None:
+    if not os.path.exists(socket_path):
+        return
+    if _socket_is_live(socket_path):
+        raise SocketInUse(
+            f"{socket_path} is already being served by another process; "
+            "stop it first, or choose a different path"
+        )
+    logger.info("removing stale socket file at %s", socket_path)
+    try:
+        os.unlink(socket_path)
+    except OSError as error:
+        logger.error("could not remove stale socket file: %s", error)
+        raise
+
+
+async def _read_auth_line(reader: asyncio.StreamReader, expected: str) -> bool:
+    """
+    Compare the connection's first line against the shared secret.
+
+    compare_digest rather than ==, so a wrong token cannot be recovered a
+    character at a time from how long the comparison took.
+    """
+    try:
+        line = await asyncio.wait_for(reader.readline(), timeout=5)
+    except (asyncio.TimeoutError, ValueError, OSError):
+        return False
+    return secrets.compare_digest(line.decode("utf-8", "replace").strip(), expected)
 
 
 async def serve_unix(
@@ -42,6 +97,8 @@ async def serve_unix(
     server_name: str = "mcp-unix-socket",
     server_version: str = "0.1.0",
     require_same_uid: bool = True,
+    auth_token: str | None = None,
+    max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
 ) -> None:
     """
     Serve `server` on a Unix domain socket at `socket_path` until cancelled.
@@ -49,34 +106,57 @@ async def serve_unix(
     Framing is newline-delimited JSON-RPC, which is what the specification asks
     a byte-stream transport to reuse rather than inventing its own.
 
-    The socket is created with mode 0600 and, by default, a connection whose
-    peer uid differs from this process's is closed before any message is read.
+    The socket is created with mode 0600. By default a connection whose peer
+    uid differs from this process's is closed before any message is read, and
+    so is one whose uid cannot be determined. Pass an `auth_token` to require
+    a shared secret as the connection's first line as well, which is what
+    protects a socket deliberately shared through group permissions.
+
+    Raises SocketInUse if another process is already listening on the path.
     """
     # asyncio's server waits for every active handler when it closes, and a
     # handler sits blocked reading from an idle client. Without tracking them
     # here, shutdown never completes while a client is connected.
     sessions: set[asyncio.Task[None]] = set()
 
+    async def reject(writer: asyncio.StreamWriter) -> None:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except (OSError, RuntimeError):
+            pass
+
     async def handle_connection(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         current = asyncio.current_task()
         if current is not None:
             sessions.add(current)
-        if require_same_uid:
-            try:
-                uid = _peer_uid(writer)
-            except (OSError, RuntimeError) as error:
-                # A credential check that errors is a refusal, never a pass.
-                logger.error("peer verification failed: %s", error)
-                writer.close()
-                await writer.wait_closed()
-                return
-            if uid is not None and uid != os.getuid():
-                logger.warning("refused connection from uid %s, expected %s", uid, os.getuid())
-                writer.close()
-                await writer.wait_closed()
+        try:
+            if require_same_uid:
+                sock = writer.get_extra_info("socket")
+                try:
+                    if sock is None:
+                        raise PeerCredentialUnavailable("no socket on this connection")
+                    uid = peer_uid(sock)
+                except PeerCredentialUnavailable as error:
+                    # Refusing is the safe side: a check that cannot run has
+                    # not passed. require_same_uid=False is the opt out.
+                    logger.error("refusing connection, %s", error)
+                    await reject(writer)
+                    return
+                except OSError as error:
+                    logger.error("peer verification failed: %s", error)
+                    await reject(writer)
+                    return
+                if uid != os.getuid():
+                    logger.warning("refused connection from uid %s, expected %s", uid, os.getuid())
+                    await reject(writer)
+                    return
+
+            if auth_token is not None and not await _read_auth_line(reader, auth_token):
+                logger.warning("refused connection with a bad or missing auth token")
+                await reject(writer)
                 return
 
-        try:
             async with (
                 UDSReadStream(reader) as read_stream,
                 UDSWriteStream(writer) as write_stream,
@@ -109,17 +189,21 @@ async def serve_unix(
             except (OSError, RuntimeError, asyncio.CancelledError):
                 pass
 
-    # A stale socket file from a previous process would make bind fail.
-    if os.path.exists(socket_path):
-        try:
-            os.unlink(socket_path)
-        except OSError as error:
-            logger.error("could not remove existing socket file: %s", error)
-            raise
+    _prepare_socket_path(socket_path)
 
-    instance = await asyncio.start_unix_server(handle_connection, path=socket_path)
+    # cleanup_socket arrived in 3.13 and this package supports 3.12, so the
+    # unlink below stays either way; passing it where available means the
+    # file also goes when the server is closed by some other path.
+    extra = {}
+    if "cleanup_socket" in inspect.signature(asyncio.start_unix_server).parameters:
+        extra["cleanup_socket"] = True
+    instance = await asyncio.start_unix_server(
+        handle_connection, path=socket_path, limit=max_message_bytes, **extra
+    )
     os.chmod(socket_path, 0o600)
-    logger.info("listening on %s (mode 0600)", socket_path)
+    logger.info(
+        "listening on %s (mode 0600, max message %s bytes)", socket_path, max_message_bytes
+    )
 
     try:
         # Not `instance.serve_forever()`. Its own cancellation handler runs
@@ -143,7 +227,8 @@ async def serve_unix(
             session.cancel()
         sessions.clear()
         instance.close()
-        # asyncio does not unlink the socket file when the server closes.
+        # asyncio does not unlink the socket file when the server closes,
+        # except under cleanup_socket above.
         try:
             os.unlink(socket_path)
         except OSError:

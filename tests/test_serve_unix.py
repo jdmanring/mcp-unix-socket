@@ -3,12 +3,19 @@ import json
 import logging
 import os
 import stat
+import sys
 
 import pytest
 from mcp.server import Server
 from mcp.types import Tool
 
 from mcp_unix_socket import serve_unix
+
+# AF_UNIX does not exist on Windows. The loopback transport that replaces it
+# there is covered in test_hardening.py, which runs everywhere.
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="Unix domain sockets are not available on Windows"
+)
 
 
 def build_server() -> Server:

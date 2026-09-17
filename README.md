@@ -63,7 +63,26 @@ so a stale socket cannot outlive a login and no other user can traverse it.
 | `socket_path` | required | Where to bind. An existing file at the path is replaced if nothing is listening on it. |
 | `server_name` | `"mcp-unix-socket"` | Reported to the client in `serverInfo.name` during initialize. |
 | `server_version` | `"0.1.0"` | Reported in `serverInfo.version`. Set it to your server's version, not this package's. |
-| `require_same_uid` | `True` | Close a connection whose peer uid differs from this process's. See Security. |
+| `require_same_uid` | `True` | Close a connection whose peer uid differs from this process's, or whose uid cannot be determined. See Security. |
+| `auth_token` | `None` | Require a shared secret as the connection's first line, in addition to the uid check. |
+| `max_message_bytes` | 32 MiB | Largest single JSON-RPC message, in either direction. |
+
+## Message size
+
+asyncio's stream default is 64 KiB, and a line over the limit raises rather
+than truncating. One ordinary tool result exceeds it: a file read, a search
+result, a directory listing. The default here is 32 MiB, adjustable with
+`max_message_bytes`.
+
+The limit binds whichever side is doing the reading, so a client left on
+asyncio's default cannot read a large response from a server willing to send
+it. `open_local_connection` applies the same default on the client, which is
+the main reason to use it over `asyncio.open_unix_connection`.
+
+A message that does exceed the limit ends the session rather than being
+skipped. The reader is left positioned inside a message with no way to find
+the next boundary, so continuing would parse the tail of one message as the
+whole of the next.
 
 ## Connect
 
@@ -109,20 +128,58 @@ An initialize result and a tool list come back on stdout.
 
 ## Security
 
-Two measures, both on by default.
+Three measures. The first two are on by default.
 
 The socket is created with mode `0600`, so only the owning user can open it.
 
-Each connection's peer is checked with `SO_PEERCRED` before any message is
-read, and a connection whose uid differs from the server process's is closed.
-Pass `require_same_uid=False` to turn that off, for the case where a socket is
-deliberately shared through group permissions.
+Each connection's peer uid is checked before any message is read, and a
+connection from another uid is closed. Linux answers through `SO_PEERCRED`;
+macOS and the BSDs have no such option and answer through `getpeereid(2)`,
+reached with `ctypes`. Where neither is available the connection is **refused**,
+because a check that could not run has not passed. `require_same_uid=False`
+turns the whole check off, for a socket deliberately shared through group
+permissions.
 
-`SO_PEERCRED` is a Linux interface. Where the platform cannot report a peer
-credential, the check reports nothing rather than failing closed, because a
-transport that refused every connection there would be worse than one that
-declines to check. If you need the guarantee on such a platform, keep the
-socket in a directory only your user can traverse.
+`auth_token` adds a shared secret, sent as the connection's first line and
+compared with `secrets.compare_digest` so a wrong token cannot be recovered a
+character at a time from how long the comparison took. It is what makes a
+group-shared socket defensible, and it is required rather than optional on the
+Windows transport below, which has no peer credential to check.
+
+### Starting over an existing socket
+
+A socket file left behind by a killed process is indistinguishable from one
+held by a running server if you only stat it, and the difference decides
+whether removing the file is recovery or sabotage. This asks by connecting: a
+refused connection means the file is stale and it is removed, a successful one
+means the path is in use and `SocketInUse` is raised. Anything else, a timeout
+or a permission error, leaves the question open and is treated as in use,
+because an open question is not licence to delete another process's socket.
+
+## Windows
+
+Windows has no Unix domain sockets and none of the credential machinery that
+makes them safe. `serve_local` uses the Unix socket wherever it exists and
+falls back on Windows to a listener on an ephemeral loopback port, guarded by
+a 32-byte secret written to `<endpoint>.token` with an ACL restricting it to
+the current user. A client proves it can read that file by sending the token
+as its first line.
+
+```python
+from mcp_unix_socket import serve_local, open_local_connection
+
+await serve_local(server, "/run/user/1000/my-server.sock")   # or any path on Windows
+reader, writer = await open_local_connection("/run/user/1000/my-server.sock")
+```
+
+This is weaker than `SO_PEERCRED`: any local process able to read the token
+file can connect, where the Unix socket is guarded by the kernel's own view of
+who is calling. It is a fallback, not an equal, and it is why the Unix socket
+is preferred wherever it exists.
+
+The loopback server is `serve_loopback`, a function in its own right rather
+than a branch inside `serve_local`, so the tests exercise it on Linux. On
+Windows the only untested difference is which of the two `serve_local` picks.
 
 ## SDK compatibility
 
@@ -157,7 +214,7 @@ ported to the current SDK. The framing, the permission mode and the peer check
 are unchanged from the original; the three fixes above were needed to make it
 run against `mcp` 2.x.
 
-Seven tests, all over a real socket rather than a mock: an initialize and
+Seventeen tests, all over a real socket rather than a mock: an initialize and
 `tools/list` round trip, the 0600 mode, recovery from a stale socket file left
 by a previous process, a malformed frame not ending the session, two clients
 served concurrently, that the package never calls `logging.basicConfig`, and
