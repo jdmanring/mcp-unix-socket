@@ -179,16 +179,6 @@ async def test_two_clients_are_served_concurrently(tmp_path):
         task.cancel()
 
 
-@pytest.mark.xfail(
-    reason=(
-        "KNOWN ISSUE: cancelling the serve task does not settle within 5s while a "
-        "client connection is open. The listener no longer waits on handlers and "
-        "the shutdown path no longer awaits, but the task still does not complete. "
-        "Kept as a failing test rather than removed, because it documents real "
-        "behaviour a caller must plan around."
-    ),
-    strict=False,
-)
 @pytest.mark.asyncio
 async def test_cancelling_the_server_is_not_swallowed(tmp_path):
     task, socket_path = await _serve_on(tmp_path, "cancel.sock")
@@ -201,11 +191,17 @@ async def test_cancelling_the_server_is_not_swallowed(tmp_path):
     await _recv(reader)
 
     task.cancel()
-    # A handler that caught BaseException without re-raising would leave this
-    # hanging instead of settling as cancelled.
+    # A handler that caught BaseException without re-raising, or a listener
+    # waiting on its handlers to finish, would leave this hanging instead of
+    # settling as cancelled. One second, not five: the point is that shutdown
+    # does not wait on a client that is idle but still connected.
     with pytest.raises(asyncio.CancelledError):
-        await asyncio.wait_for(task, timeout=5)
+        await asyncio.wait_for(task, timeout=1)
     assert task.cancelled()
+    # Settling is not enough on its own. A cleanup path that was skipped
+    # entirely would also settle promptly, so check it ran: the socket file is
+    # unlinked by the listener and by nothing else.
+    assert not os.path.exists(socket_path)
     writer.close()
 
 

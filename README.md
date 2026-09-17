@@ -157,9 +157,30 @@ Seven tests, all over a real socket rather than a mock: an initialize and
 `tools/list` round trip, the 0600 mode, recovery from a stale socket file left
 by a previous process, a malformed frame not ending the session, two clients
 served concurrently, that the package never calls `logging.basicConfig`, and
-the cancellation case in Known issues below. CI runs them on Linux and macOS
+that cancelling the serve task settles within a second while a client is still
+connected, with the socket file unlinked. CI runs them on Linux and macOS
 across CPython 3.12 and 3.13; the macOS leg is deliberate, because it is the
 platform where no peer credential is available.
+
+## Shutdown
+
+Cancel the task returned by `serve_unix`, or send the process an interrupt if
+it runs under `serve_unix_forever`. The listener cancels its open sessions,
+closes the socket and unlinks the socket file, and does so without waiting on
+clients that are connected but idle.
+
+That last part is the reason this does not call `asyncio.Server.serve_forever`.
+On cancellation that method runs `close()` and then awaits `wait_closed()`
+before the caller ever sees the `CancelledError`, and `wait_closed` waits for
+every active handler. An MCP handler blocked reading from an idle client never
+returns, so the await never finishes and no cleanup after it runs. Waiting on
+an event nobody sets gives the same behaviour with the cancellation delivered
+to the code that can act on it.
+
+`serve_unix_forever` does not install a `SIGTERM` handler. The default
+disposition kills the process outright, so a socket file can outlive a
+`kill`; the next start removes it. Install a handler that cancels the task if
+you want the file cleaned up on `SIGTERM`.
 
 ## Logging
 
@@ -167,21 +188,6 @@ The package logs to the `mcp_uds` logger and never configures logging itself,
 so a host application's handlers and levels are left alone. Nothing is emitted
 above DEBUG on a healthy connection; a refused peer logs a warning naming both
 uids, and a failed session logs an error with the traceback.
-
-## Known issues
-
-**Cancelling the serve task does not settle promptly while a client is
-connected.** Closing an asyncio server waits for its active handlers, and an
-MCP handler sits blocked reading from an idle client. The listener here
-cancels its sessions before closing and its shutdown path performs no awaits,
-which removes the indefinite hang seen with `async with server`, but the task
-still does not complete within five seconds in that state (measured against
-`mcp` 2.2.0 on CPython 3.13). The test that exposes it is kept in the suite as
-an expected failure rather than removed.
-
-Until it is resolved, shut the process down rather than relying on cancelling
-the task inside a longer-lived program, and close client connections first
-where you control them.
 
 ## Licence
 

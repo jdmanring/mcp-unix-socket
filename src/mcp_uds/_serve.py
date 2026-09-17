@@ -122,17 +122,23 @@ async def serve_unix(
     logger.info("listening on %s (mode 0600)", socket_path)
 
     try:
-        await instance.serve_forever()
+        # Not `instance.serve_forever()`. Its own cancellation handler runs
+        # `self.close()` then `await self.wait_closed()` before the caller sees
+        # the CancelledError, and `wait_closed` waits for every active handler.
+        # A handler sits blocked reading from an idle client, so that await
+        # never returns and the cleanup below never gets to run. Waiting on an
+        # event nobody sets gives the same "serve until cancelled" behaviour
+        # with the cancellation delivered straight here. `start_unix_server`
+        # has already begun accepting, so nothing else is needed to serve.
+        await asyncio.Event().wait()
     finally:
-        # Shutdown runs while this coroutine is already being cancelled, so it
-        # must not await: the first suspension point would abandon the rest of
-        # the cleanup. Closing the server and cancelling the sessions are both
-        # synchronous, and the loop reaps the cancelled tasks afterwards.
+        # Cancellation is already in flight here, so this path does not await:
+        # the first suspension point would abandon the rest of the cleanup.
+        # Cancelling the sessions and closing the server are both synchronous,
+        # and the loop reaps the cancelled tasks afterwards.
         #
-        # Order matters. asyncio's server waits for active handlers when it
-        # closes, and a handler sits blocked reading from an idle client, so
-        # the sessions are cancelled first. `async with instance` is not used
-        # for the same reason: its exit would wait on those handlers.
+        # Sessions are cancelled before the close for the reason above: a close
+        # with handlers still blocked is a close that waits on them.
         for session in list(sessions):
             session.cancel()
         sessions.clear()
