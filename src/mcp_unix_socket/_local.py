@@ -116,8 +116,15 @@ def _write_secret(path: Path, content: str) -> None:
     where the content sits under inherited permissions."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.touch(mode=0o600, exist_ok=True)
-    _restrict_to_current_user(path)
-    path.write_text(content, encoding="utf-8")
+    try:
+        _restrict_to_current_user(path)
+        path.write_text(content, encoding="utf-8")
+    except Exception:
+        # The file was created before it could be restricted. Leaving it is
+        # harmless, since nothing was written to authenticate against, but it
+        # would be read as a token file by anything looking for one.
+        path.unlink(missing_ok=True)
+        raise
 
 
 async def serve_local(

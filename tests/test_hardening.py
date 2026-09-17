@@ -292,8 +292,11 @@ def test_an_unrestrictable_token_file_refuses_to_be_written(tmp_path, monkeypatc
     from mcp_unix_socket._local import _write_secret
 
     monkeypatch.delenv("USERNAME", raising=False)
+    token = tmp_path / "t.token"
     with pytest.raises(PermissionError):
-        _write_secret(tmp_path / "t.token", "secret")
+        _write_secret(token, "secret")
+    # And nothing is left behind that another reader would take for a token.
+    assert not token.exists()
 
 
 @unix_only
