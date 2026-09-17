@@ -146,6 +146,15 @@ character at a time from how long the comparison took. It is what makes a
 group-shared socket defensible, and it is required rather than optional on the
 Windows transport below, which has no peer credential to check.
 
+### Path length
+
+A socket address is a fixed-size field: 108 bytes on Linux, 104 on macOS and
+the BSDs. An overlong path is rejected before the server does any work, with
+`SocketPathTooLong` naming both numbers, rather than failing at `bind` with an
+`OSError` that names neither. This is easy to hit on macOS by accident, where
+the default temporary directory is already about 100 bytes deep, so put the
+socket somewhere shallow there.
+
 ### Starting over an existing socket
 
 A socket file left behind by a killed process is indistinguishable from one
@@ -154,7 +163,7 @@ whether removing the file is recovery or sabotage. This asks by connecting: a
 refused connection means the file is stale and it is removed, a successful one
 means the path is in use and `SocketInUse` is raised. Anything else, a timeout
 or a permission error, leaves the question open and is treated as in use,
-because an open question is not licence to delete another process's socket.
+because an open question is not license to delete another process's socket.
 
 ## Windows
 
@@ -178,8 +187,15 @@ who is calling. It is a fallback, not an equal, and it is why the Unix socket
 is preferred wherever it exists.
 
 The loopback server is `serve_loopback`, a function in its own right rather
-than a branch inside `serve_local`, so the tests exercise it on Linux. On
-Windows the only untested difference is which of the two `serve_local` picks.
+than a branch inside `serve_local`, so the tests exercise the token handshake
+on every platform and not only where the fallback is used.
+
+The ACL is the whole access control here, and `chmod` does not apply on
+Windows, so a failure to set it raises rather than warns: a token file left
+under inherited permissions is a secret every local process can read while the
+transport still advertises a boundary. `st_mode` cannot confirm it either,
+because Windows reports 0o666 for a file `icacls` has locked to one account, so
+the test reads the ACL itself.
 
 ## SDK compatibility
 
@@ -214,14 +230,46 @@ ported to the current SDK. The framing, the permission mode and the peer check
 are unchanged from the original; the three fixes above were needed to make it
 run against `mcp` 2.x.
 
-Seventeen tests, all over a real socket rather than a mock: an initialize and
+Twenty-one tests, run over a real socket rather than a mock: an initialize and
 `tools/list` round trip, the 0600 mode, recovery from a stale socket file left
-by a previous process, a malformed frame not ending the session, two clients
-served concurrently, that the package never calls `logging.basicConfig`, and
-that canceling the serve task settles within a second while a client is still
-connected, with the socket file unlinked. CI runs them on Linux and macOS
-across CPython 3.12 and 3.13; the macOS leg is deliberate, because it is the
-platform where no peer credential is available.
+by a previous process, refusal to take over a socket another process is still
+serving, a malformed frame not ending the session, a message larger than the
+asyncio default crossing in both directions, the token handshake on the
+loopback transport and its file permissions, two clients served concurrently,
+that the package never calls `logging.basicConfig`, and that canceling the
+serve task settles within a second while a client is still connected, with the
+socket file unlinked. Seven are Unix-only and skip elsewhere.
+
+CI covers Linux, macOS and Windows across CPython 3.12 and 3.13.
+
+### Platform verification
+
+Each platform's transport was also run outside CI, on the platform itself,
+because the parts that differ are the parts a Linux run cannot reach.
+
+| platform | verified on | what it establishes |
+| --- | --- | --- |
+| Linux | 6.18 / 7.2, CPython 3.13 | `SO_PEERCRED` |
+| macOS | 26.5.2, x86_64, CPython 3.12 | `getpeereid(2)` through ctypes |
+| Windows | 11 build 26100, CPython 3.12 | loopback token handshake, `icacls` ACL |
+
+The macOS run is the one that mattered most. `getpeereid` is reached through
+ctypes and had never executed anywhere: Linux takes the `SO_PEERCRED` branch
+and Windows takes neither. Because the peer check fails closed, a wrong call
+signature there would have refused every connection rather than degrading, and
+a socketpair does not test it, since a real server gets its peer from
+`accept`.
+
+That run also found two defects no Linux test could see. Deciding whether a
+leftover socket file is stale by connecting to it reads a different errno per
+platform: Linux answers `ECONNREFUSED`, which means stale, while macOS answers
+`ENOTSOCK`, which the ambiguous case treated as live, so the server refused to
+start over any leftover file. Liveness is now decided by file type, which is
+the same question on both. And `sun_path` holds 104 bytes there against 108 on
+Linux, while the default temporary directory is already about 100 bytes deep,
+so an ordinary path overran the address and `bind` raised an `OSError` naming
+no limit. The length is now checked first, and reported with the path's size
+and the platform's allowance.
 
 ## Shutdown
 

@@ -70,7 +70,7 @@ def _socket_is_live(socket_path: str) -> bool:
         return False
     except OSError:
         # Anything else (a timeout, a permission error) leaves the question
-        # open, and an open question is not licence to delete another
+        # open, and an open question is not license to delete another
         # process's socket.
         return True
     finally:
