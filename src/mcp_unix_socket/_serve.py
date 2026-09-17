@@ -52,8 +52,13 @@ def _socket_is_live(socket_path: str) -> bool:
             # which the catch-all below reads as live. Measured on 26.5.2.
             # Deciding by file type asks the question directly.
             return False
-    except OSError:
+    except FileNotFoundError:
         return False
+    except OSError:
+        # stat answers what type of file this is, not whether it may be read.
+        # A denial there leaves the question open, so it falls through to the
+        # probe rather than reporting the path free for the caller to unlink.
+        pass
 
     probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:

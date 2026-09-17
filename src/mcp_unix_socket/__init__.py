@@ -16,7 +16,6 @@ socket created 0600 and the peer's uid checked before the first message.
 from ._local import (
     IS_WINDOWS,
     open_local_connection,
-    principals_with_access,
     serve_local,
     serve_loopback,
 )
@@ -35,7 +34,6 @@ __all__ = [
     "DEFAULT_MAX_MESSAGE_BYTES",
     "IS_WINDOWS",
     "PeerCredentialUnavailable",
-    "principals_with_access",
     "MAX_SOCKET_PATH_BYTES",
     "SocketInUse",
     "SocketPathTooLong",

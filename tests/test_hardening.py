@@ -23,7 +23,6 @@ from mcp_unix_socket import (
     SocketPathTooLong,
     open_local_connection,
     peer_uid,
-    principals_with_access,
     serve_unix,
 )
 
@@ -256,7 +255,8 @@ async def test_the_loopback_token_file_is_not_readable_by_other_users(tmp_path):
         # icacls has locked to one account, so ask the platform who it
         # actually grants access to. Measured on Windows 11 build 26100: the
         # mode reads 0o100666 while icacls reports the one account.
-        granted = principals_with_access(f"{endpoint}.token")
+        from mcp_unix_socket._local import principals_with_access as _principals_with_access
+        granted = _principals_with_access(f"{endpoint}.token")
         assert len(granted) == 1, granted
         expected = os.environ["USERNAME"].lower() if IS_WINDOWS else str(os.getuid())
         assert expected in granted[0].lower(), (granted, expected)
@@ -306,3 +306,75 @@ async def test_an_overlong_socket_path_says_so(tmp_path):
     with pytest.raises(SocketPathTooLong) as caught:
         await asyncio.wait_for(serve_unix(build_server(), too_long), timeout=5)
     assert str(MAX_SOCKET_PATH_BYTES) in str(caught.value)
+
+
+@unix_only
+def test_liveness_is_decided_by_file_type_not_by_errno(tmp_path, monkeypatch):
+    # The stale-socket test that covers this end to end passes on Linux whether
+    # or not the file-type branch exists, because connecting to a regular file
+    # is refused there. macOS answers ENOTSOCK instead, which the ambiguous
+    # case reads as live. Calling the predicate directly runs the deciding
+    # branch on every platform rather than only where the errno differs.
+    from mcp_unix_socket._serve import _socket_is_live
+
+    plain = tmp_path / "not-a-socket"
+    plain.write_text("leftover")
+    assert _socket_is_live(str(plain)) is False
+
+    assert _socket_is_live(str(tmp_path / "absent")) is False
+
+    # Asserting only the answer cannot discriminate on Linux, where connecting
+    # to a regular file is refused and reaches False by the other route. The
+    # claim is that the file type settles it, so assert no connection is
+    # attempted: that runs the deciding branch on every platform.
+    from mcp_unix_socket import _serve
+
+    def no_connect(*args, **kwargs):
+        raise AssertionError("liveness probed a path that is not a socket")
+
+    monkeypatch.setattr(_serve.socket, "socket", no_connect)
+    assert _socket_is_live(str(plain)) is False
+    assert _socket_is_live(str(tmp_path / "absent")) is False
+    monkeypatch.undo()
+
+    listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    bound = str(tmp_path / "live.sock")
+    listening.bind(bound)
+    listening.listen(1)
+    try:
+        assert _socket_is_live(bound) is True
+    finally:
+        listening.close()
+
+    # Bound, then abandoned without a listener: the case the unlink exists for.
+    orphan = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    abandoned = str(tmp_path / "orphan.sock")
+    orphan.bind(abandoned)
+    orphan.close()
+    assert _socket_is_live(abandoned) is False
+
+
+@unix_only
+def test_an_unstattable_path_is_not_reported_free(tmp_path, monkeypatch):
+    # A denial from stat is not evidence the path is free. Reporting it free
+    # sends _prepare_socket_path on to unlink whatever is there, which is the
+    # socket-stealing failure this liveness check exists to prevent.
+    from mcp_unix_socket import _serve
+
+    live = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    path = str(tmp_path / "guarded.sock")
+    live.bind(path)
+    live.listen(1)
+
+    real_stat = os.stat
+
+    def denied(target, *args, **kwargs):
+        if str(target) == path:
+            raise PermissionError(13, "Permission denied")
+        return real_stat(target, *args, **kwargs)
+
+    monkeypatch.setattr(_serve.os, "stat", denied)
+    try:
+        assert _serve._socket_is_live(path) is True
+    finally:
+        live.close()

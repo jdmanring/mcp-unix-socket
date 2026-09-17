@@ -29,13 +29,7 @@ logger = logging.getLogger("mcp_unix_socket")
 
 IS_WINDOWS = sys.platform == "win32"
 
-__all__ = [
-    "IS_WINDOWS",
-    "open_local_connection",
-    "principals_with_access",
-    "serve_local",
-    "serve_loopback",
-]
+__all__ = ["IS_WINDOWS", "open_local_connection", "serve_local", "serve_loopback"]
 
 _TOKEN_BYTES = 32
 
@@ -94,8 +88,11 @@ def principals_with_access(path: Path | str) -> list[str]:
     """
     path = Path(path)
     if not IS_WINDOWS:
-        mode = path.stat().st_mode
-        return ["<other>"] if mode & 0o077 else [str(path.stat().st_uid)]
+        info = path.stat()
+        # Loose bits mean the file is not restricted to one principal. An empty
+        # list says that without inventing an account name a caller might
+        # mistake for a real one.
+        return [] if info.st_mode & 0o077 else [str(info.st_uid)]
     result = subprocess.run(
         ["icacls", str(path)], capture_output=True, text=True, timeout=10, check=False
     )
