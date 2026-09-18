@@ -23,13 +23,19 @@ BINARY_SUFFIXES = {".png", ".jpg", ".gif", ".ico", ".pdf", ".kuzu", ".so", ".whl
 
 
 def tracked_text_files() -> list[Path]:
-    out = subprocess.run(
-        ["git", "ls-files", "-z"],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
+    try:
+        proc = subprocess.run(
+            ["git", "ls-files", "-z"],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as error:  # no git on PATH, e.g. a bare container
+        pytest.skip(f"git is not available to list tracked files: {error}")
+    if proc.returncode != 0:
+        pytest.skip(f"git could not list tracked files: {proc.stderr.strip()}")
+    out = proc.stdout
     names = [n for n in out.split("\0") if n]
     assert names, "git ls-files returned nothing; the scan would vacuously pass"
     return [

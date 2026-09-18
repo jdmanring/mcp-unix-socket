@@ -253,11 +253,25 @@ async def test_the_loopback_token_file_is_not_readable_by_other_users(tmp_path):
         # one hands the connection to any local process. Asserting on st_mode
         # would pass vacuously on Windows, which reports 0o666 for a file
         # icacls has locked to one account, so ask the platform who it
-        # actually grants access to. Measured on Windows 11 build 26100: the
-        # mode reads 0o100666 while icacls reports the one account.
+        # actually grants access to.
         from mcp_unix_socket._local import principals_with_access as _principals_with_access
         granted = _principals_with_access(f"{endpoint}.token")
-        assert len(granted) == 1, granted
+        # On a failure the parsed names alone cannot say whether an extra entry
+        # was inherited (icacls prefixes those with `(I)`, so `/inheritance:r`
+        # did not take) or explicit. Carry the raw output into the message, or
+        # the next reader has to reproduce a Windows runner to learn which.
+        detail = granted
+        if IS_WINDOWS:
+            import subprocess
+
+            raw = subprocess.run(
+                ["icacls", f"{endpoint}.token"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            detail = f"{granted}\n--- icacls ---\n{raw.stdout}{raw.stderr}"
+        assert len(granted) == 1, detail
         expected = os.environ["USERNAME"].lower() if IS_WINDOWS else str(os.getuid())
         assert expected in granted[0].lower(), (granted, expected)
     finally:
