@@ -2,6 +2,15 @@
 
 Serve a Model Context Protocol server over a Unix domain socket.
 
+## About the name
+
+The Unix socket is the product and the loopback listener is the fallback for
+the one platform without `AF_UNIX`. That is why the name says socket rather
+than something covering both: a name describing the fallback equally would
+describe the design less accurately, not more. See [Windows](#windows) for what
+the other half does and why it needs a shared secret where the socket needs
+only file permissions.
+
 ## Why this exists
 
 The protocol defines two standard transports, stdio and Streamable HTTP, and
@@ -296,6 +305,43 @@ ones first. Where you control the clients, close them before shutting down.
 disposition kills the process outright, so a socket file can outlive a
 `kill`; the next start removes it. Install a handler that cancels the task if
 you want the file cleaned up on `SIGTERM`.
+
+## The whole public surface
+
+Everything in `__all__`, so nothing exported here is undocumented.
+
+### Serving
+
+| Name | What it does |
+|---|---|
+| `serve_unix_forever(server, path, ...)` | Blocking entry point. Serves until interrupted, then cleans up. |
+| `serve_unix(server, path, ...)` | The same, as a coroutine, for a caller that owns the event loop. |
+| `serve_local(server, endpoint, ...)` | `serve_unix` where `AF_UNIX` exists, `serve_loopback` where it does not. |
+| `serve_loopback(server, endpoint, ...)` | An ephemeral loopback port guarded by a shared secret, written to `<endpoint>.port` and `<endpoint>.token`. A function in its own right rather than a branch inside `serve_local`, so the token handshake is exercised by its own tests on every platform. |
+
+### Connecting
+
+| Name | What it does |
+|---|---|
+| `open_local_connection(endpoint)` | Connects to a `serve_local` endpoint, whichever transport it landed on. |
+| `UDSReadStream`, `UDSWriteStream` | The stream pair the SDK's session is driven with, for a caller wiring its own transport. |
+
+### Asking about the peer
+
+| Name | What it does |
+|---|---|
+| `peer_uid(sock)` | The uid owning the process at the other end. |
+| `PeerCredentialUnavailable` | Raised when the platform cannot report a peer credential on this socket. **The check fails closed elsewhere, so this is the one case that is allowed through**: a platform that cannot answer is not the same as a peer that answered wrongly. |
+
+### Constants and errors
+
+| Name | Value here | Meaning |
+|---|---|---|
+| `IS_WINDOWS` | `sys.platform == "win32"` | Which half of the transport this platform gets. |
+| `MAX_SOCKET_PATH_BYTES` | `107` on Linux, `103` elsewhere | What `sun_path` can carry, minus the terminator. macOS's default temporary directory is already about 100 bytes deep, so this is reached in practice rather than in theory. |
+| `DEFAULT_MAX_MESSAGE_BYTES` | `33554432` (32 MiB) | The frame ceiling, so a peer cannot exhaust memory with one unterminated line. |
+| `SocketPathTooLong` | | The path exceeds `MAX_SOCKET_PATH_BYTES`. Raised before binding, with both numbers in the message. |
+| `SocketInUse` | | Another process is already listening there. Raised rather than unlinking, because unlinking a live socket steals it. |
 
 ## Logging
 
