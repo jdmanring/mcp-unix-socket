@@ -271,9 +271,52 @@ async def test_the_loopback_token_file_is_not_readable_by_other_users(tmp_path):
                 check=False,
             )
             detail = f"{granted}\n--- icacls ---\n{raw.stdout}{raw.stderr}"
-        assert len(granted) == 1, detail
-        expected = os.environ["USERNAME"].lower() if IS_WINDOWS else str(os.getuid())
-        assert expected in granted[0].lower(), (granted, expected)
+
+        if IS_WINDOWS:
+            # Measured on windows-latest, CI run 35318730283: the restricted
+            # file grants the owner, NT AUTHORITY\SYSTEM, BUILTIN\Administrators
+            # and OWNER RIGHTS, all four as explicit entries. None carries the
+            # `(I)` marker, so inheritance was removed and these are what the
+            # platform leaves behind rather than what the parent directory
+            # handed down.
+            #
+            # Requiring exactly one principal here asserts something Windows
+            # does not deliver, and achieving it would buy nothing: an account
+            # in Administrators holds SeTakeOwnershipPrivilege and can rewrite
+            # any DACL on the machine, so its absence from this one is not a
+            # boundary. The property that does hold, and the one this transport
+            # depends on, is that no ordinary local user can read the token.
+            # An empty or unparsed list would satisfy every check below while
+            # proving nothing, so establish the owner is actually in there
+            # before asserting about who else is.
+            assert granted, f"icacls reported no principals at all\n{detail}"
+            owner_name = os.environ["USERNAME"].lower()
+            assert any(owner_name in name.lower() for name in granted), (
+                f"the token file does not grant its own owner {owner_name!r}\n{detail}"
+            )
+            administrative = {
+                "nt authority\\system",
+                "builtin\\administrators",
+                "owner rights",
+            }
+            owner = os.environ["USERNAME"].lower()
+            others = [
+                name
+                for name in granted
+                if name.lower() not in administrative and owner not in name.lower()
+            ]
+            assert not others, (
+                "the token file grants access to a principal that is neither its "
+                f"owner nor an administrative account: {others}\n{detail}"
+            )
+            # The threat is an unprivileged local process, so name those groups
+            # rather than trusting the filter above to have covered them.
+            wide_open = {"everyone", "builtin\\users", "nt authority\\authenticated users"}
+            assert not wide_open & {name.lower() for name in granted}, detail
+        else:
+            assert len(granted) == 1, detail
+            assert str(os.getuid()) in granted[0], (granted, os.getuid())
+        return
     finally:
         task.cancel()
 
