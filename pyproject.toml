@@ -19,7 +19,10 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Libraries",
 ]
-dependencies = ["mcp>=1.0"]
+# 1.8.0 is the first release with mcp.shared.message.SessionMessage, which
+# the read stream wraps every frame in. Measured: 1.7.0 fails at import,
+# 1.8.0 serves an initialize round trip.
+dependencies = ["mcp>=1.8.0"]
 
 [project.urls]
 Homepage = "https://github.com/jdmanring/mcp-unix-socket"

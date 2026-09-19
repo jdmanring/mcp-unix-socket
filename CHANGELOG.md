@@ -15,6 +15,8 @@
 - A blank line on the wire is skipped rather than counted as a malformed
   frame, so a client sending newline keepalives no longer walks the session
   toward the ten-failure cutoff.
+- The `mcp` floor is `>=1.8.0`, not `>=1.0`. `SessionMessage` first shipped
+  in 1.8.0 and every earlier release failed at import.
 - CI runs the wheel install smoke step under bash, since PowerShell does
   not expand `dist/*.whl` and the Windows legs failed on the literal.
 - The ruff findings that failed the first run of the CI lint step are

@@ -48,7 +48,8 @@ Git-only. The package is not on PyPI.
 uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket"
 ```
 
-Requires Python 3.12 or later and `mcp` 1.0 or later; developed against 2.2.0.
+Requires Python 3.12 or later and `mcp` 1.8.0 or later, the first release
+with `SessionMessage`; developed against 2.2.0.
 
 ## Serve
 
