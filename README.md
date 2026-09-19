@@ -154,6 +154,8 @@ An initialize result and a tool list come back on stdout.
 Three measures. The first two are on by default.
 
 The socket is created with mode `0600`, so only the owning user can open it.
+A Linux abstract-namespace name (`\0name`) is refused for that reason: it has
+no file, so it has no mode, and any process on the host could connect.
 There is no port, so there is no Host or Origin header to validate and nothing
 for a page in the user's browser to reach. That is the concrete difference
 from Streamable HTTP on localhost: the Python SDK's HTTP transport ships its

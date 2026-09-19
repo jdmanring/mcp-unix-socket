@@ -81,6 +81,14 @@ class SocketPathTooLong(ValueError):
 
 def _check_socket_path_length(socket_path: str) -> None:
     encoded = os.fsencode(socket_path)
+    if encoded[:1] == b"\0":
+        # A Linux abstract-namespace name has no file, so no mode bits and no
+        # 0600 guarantee: any process on the host can connect. asyncio binds
+        # it, then the chmod raises with the listener already open.
+        raise ValueError(
+            "abstract-namespace socket names are not supported: they carry no "
+            "file permissions, so the 0600 guarantee cannot hold"
+        )
     if len(encoded) <= MAX_SOCKET_PATH_BYTES:
         return
     raise SocketPathTooLong(

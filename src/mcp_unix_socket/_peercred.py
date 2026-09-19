@@ -16,8 +16,12 @@ class PeerCredentialUnavailable(Exception):
 
 
 def _linux_peer_uid(sock: socket.socket) -> int:
-    creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iii"))
-    _pid, uid, _gid = struct.unpack("iii", creds)
+    # struct ucred is pid_t, uid_t, gid_t: the last two are unsigned. Reading
+    # them signed turns uid 4294967294 (the overflow uid) into -2, which then
+    # never matches os.getuid() and is refused with a nonsense number in the
+    # log rather than the real one.
+    creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"))
+    _pid, uid, _gid = struct.unpack("iII", creds)
     return uid
 
 

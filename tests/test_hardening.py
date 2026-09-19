@@ -441,3 +441,37 @@ def test_an_unstattable_path_is_not_reported_free(tmp_path, monkeypatch):
         assert _serve._socket_is_live(path) is True
     finally:
         live.close()
+
+
+@unix_only
+def test_the_linux_peer_uid_is_read_unsigned(monkeypatch):
+    """
+    struct ucred carries uid_t, which is unsigned. The overflow uid 4294967294
+    read as signed is -2, which never equals os.getuid() and misreports in
+    the refusal log. A fake socket returns that uid packed the way the kernel
+    packs it.
+    """
+    import socket as socket_mod
+    import struct
+
+    if not hasattr(socket_mod, "SO_PEERCRED"):
+        pytest.skip("SO_PEERCRED is Linux only")
+    from mcp_unix_socket._peercred import _linux_peer_uid
+
+    class Fake:
+        def getsockopt(self, _level, _opt, size):
+            return struct.pack("iII", 1, 4294967294, 65534)[:size]
+
+    assert _linux_peer_uid(Fake()) == 4294967294
+
+
+@unix_only
+@pytest.mark.asyncio
+async def test_an_abstract_namespace_name_is_refused_before_binding():
+    """
+    "\\0name" binds on Linux without touching the filesystem, so there is no
+    mode to set and no 0600 guarantee. Refusing up front beats a listener
+    left open after chmod raises on the embedded null.
+    """
+    with pytest.raises(ValueError, match="abstract"):
+        await asyncio.wait_for(serve_unix(build_server(), "\0mcp-abstract-test"), timeout=5)

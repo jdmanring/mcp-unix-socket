@@ -6,6 +6,12 @@
   serve on a listening socket inherited from systemd (`LISTEN_FDS`, fd 3) or
   s6-ipcserver-socketbinder (fd 0). The path, mode and unlink are then the
   manager's; the peer check and token still apply.
+- The Linux peer uid is read as unsigned. `struct ucred` carries `uid_t`, and
+  reading it signed turned the overflow uid 4294967294 into -2, which could
+  never match and was logged as a nonsense number.
+- An abstract-namespace name (`\0name`) is refused before binding. It has no
+  file and so no mode bits, so the 0600 guarantee cannot hold; previously the
+  listener was left open when the `chmod` raised on the embedded null.
 - CI runs the wheel install smoke step under bash, since PowerShell does
   not expand `dist/*.whl` and the Windows legs failed on the literal.
 - The ruff findings that failed the first run of the CI lint step are
