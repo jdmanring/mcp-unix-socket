@@ -25,4 +25,7 @@ jobs:
       - run: uv run ruff check .
       - run: uv run pytest -q
       - run: uv build
+      # PowerShell does not expand globs, so the Windows legs passed a
+      # literal "*.whl" to uv. bash expands it on every runner.
       - run: uv pip install --dry-run dist/*.whl
+        shell: bash
