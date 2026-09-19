@@ -29,6 +29,10 @@ The specification anticipates this and says what such a transport should do:
 This package follows that. Messages are newline-delimited JSON-RPC, identical
 to the stdio binding, carried over `AF_UNIX`.
 
+Neither official SDK ships such a transport, and the Python SDK's documented
+answer to "connect to a server that is already running" is HTTP. This package
+is the socket option.
+
 ## Install
 
 Git-only. The package is not on PyPI.
