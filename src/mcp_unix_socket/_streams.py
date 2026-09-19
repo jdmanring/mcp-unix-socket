@@ -5,6 +5,7 @@ import json
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator
 from types import TracebackType
+from typing import Self
 
 from mcp.shared.message import SessionMessage
 from mcp.types import JSONRPCMessage
@@ -34,7 +35,7 @@ class UDSReadStream:
         self._queue: asyncio.Queue[SessionMessage | None] = asyncio.Queue(maxsize=100)
         self._read_task: asyncio.Task | None = None
 
-    async def __aenter__(self) -> "UDSReadStream":
+    async def __aenter__(self) -> Self:
         """Start the background read loop upon entering the context, ensuring it only runs once."""
         if self._read_task is None or self._read_task.done():
             self._read_task = asyncio.create_task(self._read_loop())
@@ -107,8 +108,8 @@ class UDSReadStream:
         except asyncio.CancelledError:
             # Normal shutdown via __aexit__
             raise
-        except (OSError, RuntimeError) as e:
-            logger.exception(f"Unexpected error in UDS read loop: {e}")
+        except (OSError, RuntimeError):
+            logger.exception("unexpected error in UDS read loop")
         finally:
             # Signal the receiver that no more messages are coming. put_nowait
             # because a bounded queue that is already full would otherwise make
@@ -177,7 +178,7 @@ class UDSWriteStream:
         # frame the peer cannot read.
         self._max_message_bytes = max_message_bytes
 
-    async def __aenter__(self) -> "UDSWriteStream":
+    async def __aenter__(self) -> Self:
         """Enter context; essentially a no-op but required for symmetry."""
         return self
 

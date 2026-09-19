@@ -10,6 +10,7 @@ import json
 import os
 import socket
 import sys
+from pathlib import Path
 
 import pytest
 from mcp import types
@@ -266,7 +267,7 @@ async def test_the_loopback_token_file_is_not_readable_by_other_users(tmp_path):
         if IS_WINDOWS:
             import subprocess
 
-            raw = subprocess.run(
+            raw = subprocess.run(  # noqa: ASYNC221
                 ["icacls", f"{endpoint}.token"],
                 capture_output=True,
                 text=True,
@@ -333,7 +334,7 @@ async def test_a_loopback_connection_without_the_token_is_refused(tmp_path):
             await asyncio.sleep(0.05)
             if os.path.exists(f"{endpoint}.port"):
                 break
-        port = int(open(f"{endpoint}.port").read().strip())
+        port = int(Path(f"{endpoint}.port").read_text(encoding="utf-8").strip())
         reader, writer = await asyncio.open_connection("127.0.0.1", port)
         writer.write(b"not-the-token\n")
         await writer.drain()

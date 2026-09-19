@@ -102,10 +102,10 @@ def principals_with_access(path: Path | str) -> list[str]:
     for line in result.stdout.splitlines():
         # "<path> DOMAIN\user:(F)" on the first line, "       DOMAIN\user:(R)"
         # after it. Anything without a grant is the trailing summary.
-        _, sep, grant = line.partition(":(")
+        head, sep, _ = line.partition(":(")
         if not sep:
             continue
-        name = _.replace(str(path), "").strip()
+        name = head.replace(str(path), "").strip()
         if name:
             names.append(name)
     return names

@@ -206,7 +206,7 @@ async def serve_unix(
             # The server is shutting down. Swallowing this would leave the
             # connection task uncancellable.
             raise
-        except Exception:
+        except Exception:  # noqa: BLE001
             # One failed session must not take down the listener.
             logger.error("session error: %s", traceback.format_exc())
         finally:
