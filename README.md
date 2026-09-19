@@ -277,11 +277,18 @@ by a previous process, refusal to take over a socket another process is still
 serving, a malformed frame not ending the session, a message larger than the
 asyncio default crossing in both directions, the token handshake on the
 loopback transport and its file permissions, two clients served concurrently,
-that the package never calls `logging.basicConfig`, and that canceling the
+that the package never calls `logging.basicConfig`, that canceling the
 serve task settles within a second while a client is still connected, with the
-socket file unlinked. The Unix-specific ones skip on Windows.
+socket file unlinked, that a listening socket inherited from a service manager
+is served and its path left alone, that an abstract-namespace name is refused,
+that the Linux peer uid is read unsigned, that blank lines on the wire are not
+counted as malformed frames, and that a reply over the size limit costs one
+call rather than the session. The Unix-specific ones skip on Windows.
 
-CI covers Linux, macOS and Windows across CPython 3.12 and 3.13.
+The CI workflow runs the suite on Linux, macOS and Windows across CPython 3.12
+and 3.13. While the repository is private the job is skipped, since Actions
+minutes are metered there, and the gate is the suite run locally on both
+Python versions plus the guests in the verification fleet for platform code.
 
 ### Platform verification
 

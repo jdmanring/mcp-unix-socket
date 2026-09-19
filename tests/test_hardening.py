@@ -525,3 +525,20 @@ async def test_an_oversized_reply_costs_one_call_not_the_session(tmp_path):
         await writer.wait_closed()
     finally:
         task.cancel()
+
+
+@pytest.mark.asyncio
+async def test_serve_local_on_windows_refuses_the_unix_only_arguments(tmp_path, monkeypatch):
+    """
+    `auth_token` and `require_same_uid` mean nothing on the loopback transport,
+    which has its own token file. Dropping them silently would let a caller
+    believe a check was on. The platform flag is forced so the branch runs
+    everywhere, not only on the Windows legs.
+    """
+    from mcp_unix_socket import _local
+
+    monkeypatch.setattr(_local, "IS_WINDOWS", True)
+    with pytest.raises(TypeError, match=r"\['auth_token', 'require_same_uid'\]"):
+        await _local.serve_local(
+            build_server(), str(tmp_path / "ep"), auth_token="x", require_same_uid=False
+        )
