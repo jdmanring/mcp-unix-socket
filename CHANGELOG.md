@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The loopback listener cancels its open sessions when it shuts down, as the
+  Unix-socket listener already did. It previously closed the socket and
+  removed the port and token files while authenticated session tasks kept
+  running, so a session outlived the credential that admitted it. Windows has
+  no Unix domain socket and runs only this path.
 - `serve_unix` and `serve_unix_forever` accept `sock=` in place of a path, to
   serve on a listening socket inherited from systemd (`LISTEN_FDS`, fd 3) or
   s6-ipcserver-socketbinder (fd 0). The path, mode and unlink are then the
