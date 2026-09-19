@@ -4,10 +4,11 @@
 
 ```sh
 uv sync --all-extras --dev
+uv run ruff check .
 uv run pytest -q
 ```
 
-The full Linux suite is 24 passed, 1 skipped (the skip is the Windows-only
+CI fails on any ruff finding, so run it before pushing. The full Linux suite is 24 passed, 1 skipped (the skip is the Windows-only
 `icacls` path). A change that adds or modifies platform-specific code should
 also be exercised on the relevant guest from the verification fleet
 (`the Windows guest`, `the macOS guest`); see the maintainer's local notes for the per-guest caveats.

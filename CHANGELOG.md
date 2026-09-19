@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- CI runs the wheel install smoke step under bash, since PowerShell does
+  not expand `dist/*.whl` and the Windows legs failed on the literal.
+- The ruff findings that failed the first run of the CI lint step are
+  cleared. No behavior change.
+
 ## 0.1.0
 
 Initial release. Extracted from a memory server that had been running this
