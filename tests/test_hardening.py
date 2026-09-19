@@ -542,3 +542,47 @@ async def test_serve_local_on_windows_refuses_the_unix_only_arguments(tmp_path, 
         await _local.serve_local(
             build_server(), str(tmp_path / "ep"), auth_token="x", require_same_uid=False
         )
+
+
+async def test_cancelling_the_loopback_server_cancels_its_open_sessions(tmp_path):
+    # The Unix path tracks its handler tasks and cancels them on the way out;
+    # the loopback path closed the listener and unlinked the token file while
+    # leaving an authenticated session running, so the session outlived the
+    # credential that admitted it. Windows has only this path.
+    #
+    # Asserting that the server task settles promptly would pass without the
+    # fix: nothing in its cleanup awaits, so it always settled. The handler
+    # task itself has to be observed.
+    from mcp_unix_socket import serve_loopback
+
+    endpoint = str(tmp_path / "cancel")
+    before = asyncio.all_tasks()
+    task = asyncio.create_task(serve_loopback(build_server(), endpoint))
+    try:
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if os.path.exists(f"{endpoint}.port"):
+                break
+        assert os.path.exists(f"{endpoint}.port"), "the port file was never written"
+
+        reader, writer = await open_local_connection(endpoint, loopback=True)
+        assert "result" in await handshake(reader, writer)
+
+        sessions = [
+            t for t in asyncio.all_tasks() if t not in before and t is not task and not t.done()
+        ]
+        assert sessions, "no handler task was running to observe"
+    finally:
+        task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=1)
+    # The loop needs a turn to deliver the cancellations the listener queued.
+    for _ in range(20):
+        await asyncio.sleep(0.05)
+        if all(t.done() for t in sessions):
+            break
+    assert all(t.done() for t in sessions), (
+        "a session task outlived the listener and the token file it authenticated against"
+    )
+    writer.close()

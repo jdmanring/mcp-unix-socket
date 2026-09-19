@@ -78,13 +78,15 @@ def _restrict_to_current_user(path: Path) -> None:
 
 def principals_with_access(path: Path | str) -> list[str]:
     """
-    The account names an ACL entry grants access to, as the platform reports.
+    Who the platform reports as having access, empty if anyone else does.
 
     `st_mode` is a fiction on Windows: a file locked to one account by icacls
     still stats as 0o666, so a permission test written against the mode bits
-    passes whatever the ACL says. This reads the enforced answer instead. On
-    POSIX the mode bits are the enforced answer, so this reports the current
-    user alone when nobody else has a bit set.
+    passes whatever the ACL says. This reads the enforced answer instead, as
+    account names like `DOMAIN\\user`. On POSIX the mode bits are the enforced
+    answer, and the identifier is the owner's numeric uid, not a name and not
+    necessarily the calling user. Compare the values within one platform; they
+    are not the same kind of string across platforms.
     """
     path = Path(path)
     if not IS_WINDOWS:
@@ -193,8 +195,15 @@ async def serve_loopback(
     token = secrets.token_hex(_TOKEN_BYTES)
     _write_secret(_token_file(endpoint), token)
     instance = None
+    # Same reason the Unix path tracks them: asyncio's close does not wait
+    # for handlers, but serve_forever's cancellation path does, and this
+    # finally block must not run while a session is still reading.
+    sessions: set[asyncio.Task[None]] = set()
     try:
         async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            current = asyncio.current_task()
+            if current is not None:
+                sessions.add(current)
             try:
                 try:
                     line = await asyncio.wait_for(reader.readline(), timeout=5)
@@ -229,6 +238,8 @@ async def serve_loopback(
             except Exception:
                 logger.exception("session error")
             finally:
+                if current is not None:
+                    sessions.discard(current)
                 writer.close()
                 try:
                     await writer.wait_closed()
@@ -243,6 +254,11 @@ async def serve_loopback(
         logger.info("listening on 127.0.0.1:%s (token authenticated)", port)
         await asyncio.Event().wait()
     finally:
+        # Cancellation is already in flight: no awaits in this block. The
+        # loop reaps the cancelled session tasks after this returns.
+        for session in list(sessions):
+            session.cancel()
+        sessions.clear()
         if instance is not None:
             instance.close()
         for path in (_port_file(endpoint), _token_file(endpoint)):

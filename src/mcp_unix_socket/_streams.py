@@ -214,6 +214,13 @@ class UDSWriteStream:
     async def send(self, message: SessionMessage) -> None:
         """
         Serializes the SessionMessage to JSON and writes it to the socket.
+
+        Raises ValueError if the frame exceeds `max_message_bytes` and
+        ConnectionError if the write itself fails. The split is deliberate:
+        an oversized frame is the caller asking for something the transport
+        will not do, and the connection is still usable afterwards, while a
+        ConnectionError means the peer is gone. A caller that handles only
+        one of the two will see the other propagate.
         """
         try:
             # Robust payload extraction to avoid AttributeError

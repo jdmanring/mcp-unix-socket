@@ -347,7 +347,9 @@ and `auth_token` still apply; they are about the connection, not the file.
 ## Shutdown
 
 Cancel the task returned by `serve_unix`, or send the process an interrupt if
-it runs under `serve_unix_forever`. The listener cancels its open sessions,
+it runs under `serve_unix_forever`. Both listeners, the Unix-socket one and
+the loopback one `serve_local` falls back to on Windows, cancel their open
+sessions,
 closes the socket and unlinks the socket file, and does so without waiting on
 clients that are connected but idle.
 
