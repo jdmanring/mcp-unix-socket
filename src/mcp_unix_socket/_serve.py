@@ -121,8 +121,9 @@ async def _read_auth_line(reader: asyncio.StreamReader, expected: str) -> bool:
 
 async def serve_unix(
     server: Server,
-    socket_path: str,
+    socket_path: str | None = None,
     *,
+    sock: socket.socket | None = None,
     server_name: str = "mcp-unix-socket",
     server_version: str = "0.1.0",
     require_same_uid: bool = True,
@@ -131,6 +132,13 @@ async def serve_unix(
 ) -> None:
     """
     Serve `server` on a Unix domain socket at `socket_path` until cancelled.
+
+    Pass `sock` instead of `socket_path` to serve on a listening socket the
+    caller already holds, which is how a service manager hands one over:
+    systemd on fd 3 under `LISTEN_FDS`, s6-ipcserver-socketbinder on fd 0.
+    The manager then owns the path, its mode and its lifetime, so none of the
+    stale-socket check, the chmod or the unlink below runs; the peer check and
+    the token still do, since those are about the connection, not the file.
 
     Framing is newline-delimited JSON-RPC, which is what the specification asks
     a byte-stream transport to reuse rather than inventing its own.
@@ -218,29 +226,52 @@ async def serve_unix(
             except (OSError, RuntimeError, asyncio.CancelledError):
                 pass
 
-    _check_socket_path_length(socket_path)
-    _prepare_socket_path(socket_path)
+    if (socket_path is None) == (sock is None):
+        raise TypeError("serve_unix takes exactly one of socket_path or sock")
 
-    # cleanup_socket arrived in 3.13 and this package supports 3.12, so the
-    # unlink below stays either way; passing it where available means the
-    # file also goes when the server is closed by some other path.
-    extra = {}
-    if "cleanup_socket" in inspect.signature(asyncio.start_unix_server).parameters:
-        extra["cleanup_socket"] = True
-    # umask before bind so the socket file does not appear with permissive
-    # permissions in the window between create and chmod. Restored on every
-    # path, including the one where the bind itself raises.
-    old_umask = os.umask(0o077)
-    try:
+    if sock is not None:
+        if sock.family != socket.AF_UNIX or sock.type != socket.SOCK_STREAM:
+            raise ValueError(
+                f"sock must be an AF_UNIX SOCK_STREAM socket, got {sock.family!r} {sock.type!r}"
+            )
+        # 3.13's cleanup_socket defaults on and unlinks the path of a passed
+        # sock as well, which would delete a file the service manager owns.
+        keep = {}
+        if "cleanup_socket" in inspect.signature(asyncio.start_unix_server).parameters:
+            keep["cleanup_socket"] = False
         instance = await asyncio.start_unix_server(
-            handle_connection, path=socket_path, limit=max_message_bytes, **extra
+            handle_connection, sock=sock, limit=max_message_bytes, **keep
         )
-        os.chmod(socket_path, 0o600)
-    finally:
-        os.umask(old_umask)
-    logger.info(
-        "listening on %s (mode 0600, max message %s bytes)", socket_path, max_message_bytes
-    )
+        logger.info(
+            "listening on inherited socket %s (max message %s bytes)",
+            sock.getsockname() or "<unnamed>",
+            max_message_bytes,
+        )
+    else:
+        assert socket_path is not None
+        _check_socket_path_length(socket_path)
+        _prepare_socket_path(socket_path)
+
+        # cleanup_socket arrived in 3.13 and this package supports 3.12, so the
+        # unlink below stays either way; passing it where available means the
+        # file also goes when the server is closed by some other path.
+        extra = {}
+        if "cleanup_socket" in inspect.signature(asyncio.start_unix_server).parameters:
+            extra["cleanup_socket"] = True
+        # umask before bind so the socket file does not appear with permissive
+        # permissions in the window between create and chmod. Restored on every
+        # path, including the one where the bind itself raises.
+        old_umask = os.umask(0o077)
+        try:
+            instance = await asyncio.start_unix_server(
+                handle_connection, path=socket_path, limit=max_message_bytes, **extra
+            )
+            os.chmod(socket_path, 0o600)
+        finally:
+            os.umask(old_umask)
+        logger.info(
+            "listening on %s (mode 0600, max message %s bytes)", socket_path, max_message_bytes
+        )
 
     try:
         # Not `instance.serve_forever()`. Its own cancellation handler runs
@@ -265,14 +296,16 @@ async def serve_unix(
         sessions.clear()
         instance.close()
         # asyncio does not unlink the socket file when the server closes,
-        # except under cleanup_socket above.
-        try:
-            os.unlink(socket_path)
-        except OSError:
-            pass
+        # except under cleanup_socket above. An inherited socket's path
+        # belongs to whoever bound it.
+        if socket_path is not None:
+            try:
+                os.unlink(socket_path)
+            except OSError:
+                pass
 
 
-def serve_unix_forever(server: Server, socket_path: str, **kwargs: object) -> None:
+def serve_unix_forever(server: Server, socket_path: str | None = None, **kwargs: object) -> None:
     """Blocking wrapper around `serve_unix` for use as a process entry point."""
     try:
         asyncio.run(serve_unix(server, socket_path, **kwargs))  # type: ignore[arg-type]

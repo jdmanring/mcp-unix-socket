@@ -226,3 +226,53 @@ async def test_the_library_does_not_configure_logging(tmp_path):
     await _serve_on(tmp_path, "log.sock")
     assert list(root.handlers) == before
     assert logging.getLogger("mcp_unix_socket").propagate is True
+
+
+@pytest.mark.asyncio
+async def test_the_server_can_run_on_an_inherited_listening_socket(tmp_path):
+    """
+    A service manager binds the socket and hands the listening fd over, so the
+    library must serve on a socket it did not create and must leave the path
+    alone on shutdown, since the manager owns it.
+    """
+    import socket
+
+    socket_path = str(tmp_path / "inherited.sock")
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(socket_path)
+    listener.listen()
+    listener.setblocking(False)
+    task = asyncio.create_task(serve_unix(build_server(), sock=listener, server_name="inherited"))
+    try:
+        await asyncio.sleep(0.1)
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        await _send(writer, {
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                       "clientInfo": {"name": "t", "version": "0"}},
+        })
+        reply = await _recv(reader)
+        assert reply["result"]["serverInfo"]["name"] == "inherited"
+        writer.close()
+        await writer.wait_closed()
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    # The path belongs to the manager: the library must not have unlinked it.
+    assert os.path.exists(socket_path)
+    listener.close()
+
+
+@pytest.mark.asyncio
+async def test_serve_unix_refuses_both_or_neither_of_path_and_sock(tmp_path):
+    import socket
+
+    with pytest.raises(TypeError):
+        await serve_unix(build_server())
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        with pytest.raises(TypeError):
+            await serve_unix(build_server(), str(tmp_path / "x.sock"), sock=listener)
+    finally:
+        listener.close()

@@ -81,6 +81,7 @@ so a stale socket cannot outlive a login and no other user can traverse it.
 | --- | --- | --- |
 | `server` | required | An `mcp.server.Server` with its handlers already registered. |
 | `socket_path` | required | Where to bind. An existing file at the path is replaced if nothing is listening on it. |
+| `sock` | `None` | A listening `AF_UNIX` socket to serve on instead of binding `socket_path`. See Socket activation. |
 | `server_name` | `"mcp-unix-socket"` | Reported to the client in `serverInfo.name` during initialize. |
 | `server_version` | `"0.1.0"` | Reported in `serverInfo.version`. Set it to your server's version, not this package's. |
 | `require_same_uid` | `True` | Close a connection whose peer uid differs from this process's, or whose uid cannot be determined. See Security. |
@@ -303,6 +304,31 @@ so an ordinary path overran the address and `bind` raised an `OSError` naming
 no limit. The length is now checked first, and reported with the path's size
 and the platform's allowance.
 
+## Socket activation
+
+A service manager can bind the socket itself and hand the listening
+descriptor to the server. The manager then owns the path, its mode and its
+lifetime; the server starts with a socket that already has clients queued on
+it, and a crash-restart does not drop a connection that arrived in between.
+Pass the socket as `sock` instead of a path:
+
+```python
+import os, socket
+from mcp_unix_socket import serve_unix_forever
+
+# systemd: `ListenStream=%t/my-server.sock` in a .socket unit, fd 3 in the
+# service.  s6: `s6-ipcserver-socketbinder -a 0600 /run/user/1000/my-server.sock
+# python server.py`, fd 0.
+fd = 3 if os.environ.get("LISTEN_FDS") else 0
+sock = socket.socket(fileno=fd)
+serve_unix_forever(server, sock=sock, server_name="my-server")
+```
+
+With `sock`, none of the stale-socket check, the `chmod` or the unlink at
+shutdown runs, since the file is not the server's to manage. Set the mode in
+the manager (`SocketMode=0600` for systemd, `-a 0600` for s6). The peer check
+and `auth_token` still apply; they are about the connection, not the file.
+
 ## Shutdown
 
 Cancel the task returned by `serve_unix`, or send the process an interrupt if
@@ -338,7 +364,7 @@ Everything in `__all__`, so nothing exported here is undocumented.
 | Name | What it does |
 |---|---|
 | `serve_unix_forever(server, path, ...)` | Blocking entry point. Serves until interrupted, then cleans up. |
-| `serve_unix(server, path, ...)` | The same, as a coroutine, for a caller that owns the event loop. |
+| `serve_unix(server, path, ...)` | The same, as a coroutine, for a caller that owns the event loop. `sock=` instead of `path` serves on an inherited listening socket. |
 | `serve_local(server, endpoint, ...)` | `serve_unix` where `AF_UNIX` exists, `serve_loopback` where it does not. |
 | `serve_loopback(server, endpoint, ...)` | An ephemeral loopback port guarded by a shared secret, written to `<endpoint>.port` and `<endpoint>.token`. A function in its own right rather than a branch inside `serve_local`, so the token handshake is exercised by its own tests on every platform. |
 

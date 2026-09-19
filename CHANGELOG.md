@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `serve_unix` and `serve_unix_forever` accept `sock=` in place of a path, to
+  serve on a listening socket inherited from systemd (`LISTEN_FDS`, fd 3) or
+  s6-ipcserver-socketbinder (fd 0). The path, mode and unlink are then the
+  manager's; the peer check and token still apply.
 - CI runs the wheel install smoke step under bash, since PowerShell does
   not expand `dist/*.whl` and the Windows legs failed on the literal.
 - The ruff findings that failed the first run of the CI lint step are
