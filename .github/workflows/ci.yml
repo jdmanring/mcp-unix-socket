@@ -7,6 +7,10 @@ on:
 
 jobs:
   test:
+    # Actions minutes on a private repository are metered against the
+    # account; on a public one they are free. The job skips while the
+    # repository is private and runs, unchanged, once it is published.
+    if: ${{ !github.event.repository.private }}
     # Platform behaviour is the point of this matrix, not coverage theatre.
     # Linux answers the peer credential through SO_PEERCRED and macOS through
     # getpeereid, so macOS is the only leg that runs that code. Windows has no
