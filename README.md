@@ -101,10 +101,15 @@ asyncio's default cannot read a large response from a server willing to send
 it. `open_local_connection` applies the same default on the client, which is
 the main reason to use it over `asyncio.open_unix_connection`.
 
-A message that does exceed the limit ends the session rather than being
+An inbound message that exceeds the limit ends the session rather than being
 skipped. The reader is left positioned inside a message with no way to find
 the next boundary, so continuing would parse the tail of one message as the
 whole of the next.
+
+An outbound message that would exceed it is refused before a byte is written.
+The SDK's dispatcher turns that refusal into a JSON-RPC error reply naming
+both sizes, and the session continues: a tool result too large for the
+client's reader costs that one call, not the connection.
 
 ## Connect
 

@@ -475,3 +475,53 @@ async def test_an_abstract_namespace_name_is_refused_before_binding():
     """
     with pytest.raises(ValueError, match="abstract"):
         await asyncio.wait_for(serve_unix(build_server(), "\0mcp-abstract-test"), timeout=5)
+
+
+@unix_only
+@pytest.mark.asyncio
+async def test_an_oversized_reply_costs_one_call_not_the_session(tmp_path):
+    """
+    The write stream refuses a frame over the limit before writing it. The
+    SDK's dispatcher turns that into a JSON-RPC error for the request that
+    caused it, and the next request on the same connection is answered.
+    """
+    from mcp import types
+
+    server = Server("big")
+
+    async def list_tools(_req: object, _params: object) -> types.ListToolsResult:
+        return types.ListToolsResult(
+            tools=[types.Tool(name="t", description="d" * 5000, inputSchema={"type": "object"})]
+        )
+
+    server.add_request_handler("tools/list", types.PaginatedRequestParams, list_tools)
+    socket_path = str(tmp_path / "big.sock")
+    task = asyncio.create_task(serve_unix(server, socket_path, max_message_bytes=2048))
+    try:
+        await asyncio.sleep(0.1)
+        reader, writer = await asyncio.open_unix_connection(socket_path, limit=2048)
+
+        async def send(payload: dict) -> None:
+            writer.write((json.dumps(payload) + "\n").encode())
+            await writer.drain()
+
+        async def recv() -> dict:
+            return json.loads(await asyncio.wait_for(reader.readline(), timeout=5))
+
+        await send({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                       "clientInfo": {"name": "t", "version": "0"}},
+        })
+        assert "result" in await recv()
+        await send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        await send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        reply = await recv()
+        assert reply["id"] == 2 and "error" in reply, reply
+        assert "2048" in reply["error"]["message"]
+        await send({"jsonrpc": "2.0", "id": 3, "method": "ping"})
+        assert (await recv())["id"] == 3
+        writer.close()
+        await writer.wait_closed()
+    finally:
+        task.cancel()
