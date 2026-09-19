@@ -19,6 +19,13 @@ fit: stdio ties the server's lifetime to one client subprocess, and HTTP opens
 a port on the machine. A Unix socket gives a long-lived server that several
 clients can reach, with access controlled by the filesystem.
 
+People build this by hand. A recurring shape on Hacker News in 2026 is a hub
+daemon on a Unix socket that several agent sessions share, described in its
+own announcement as "same-host only, no auth". Another is a daemon that holds
+the secrets and exposes them over a socket so the agent never sees them. Each
+one wrote its own transport, and none checked who was on the other end of the
+socket. This package is that transport, with the check.
+
 The specification anticipates this and says what such a transport should do:
 
 > Custom transports that run over a reliable bidirectional byte stream (e.g.,
@@ -146,6 +153,11 @@ An initialize result and a tool list come back on stdout.
 Three measures. The first two are on by default.
 
 The socket is created with mode `0600`, so only the owning user can open it.
+There is no port, so there is no Host or Origin header to validate and nothing
+for a page in the user's browser to reach. That is the concrete difference
+from Streamable HTTP on localhost: the Python SDK's HTTP transport ships its
+DNS-rebinding guard off by default, for backwards compatibility, so a local
+HTTP server on the defaults accepts a request from any origin.
 
 Each connection's peer uid is checked before any message is read, and a
 connection from another uid is closed. Linux answers through `SO_PEERCRED`;
