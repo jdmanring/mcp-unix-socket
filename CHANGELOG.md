@@ -12,6 +12,9 @@
 - An abstract-namespace name (`\0name`) is refused before binding. It has no
   file and so no mode bits, so the 0600 guarantee cannot hold; previously the
   listener was left open when the `chmod` raised on the embedded null.
+- A blank line on the wire is skipped rather than counted as a malformed
+  frame, so a client sending newline keepalives no longer walks the session
+  toward the ten-failure cutoff.
 - CI runs the wheel install smoke step under bash, since PowerShell does
   not expand `dist/*.whl` and the Windows legs failed on the literal.
 - The ruff findings that failed the first run of the CI lint step are

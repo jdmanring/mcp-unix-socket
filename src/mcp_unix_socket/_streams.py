@@ -84,6 +84,11 @@ class UDSReadStream:
                 if not line:
                     # Socket closed
                     break
+                if not line.strip():
+                    # A bare newline is not a frame. A client sending one as a
+                    # keepalive must not walk the session toward the
+                    # ten-failure cutoff below.
+                    continue
 
                 try:
                     # Decode and parse the JSON wire format

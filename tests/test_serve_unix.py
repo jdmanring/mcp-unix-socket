@@ -276,3 +276,30 @@ async def test_serve_unix_refuses_both_or_neither_of_path_and_sock(tmp_path):
             await serve_unix(build_server(), str(tmp_path / "x.sock"), sock=listener)
     finally:
         listener.close()
+
+
+@pytest.mark.asyncio
+async def test_blank_lines_and_crlf_do_not_count_as_malformed_frames(tmp_path):
+    """
+    A bare newline is not a frame and must not advance the malformed-frame
+    counter; twenty of them would otherwise end the session before the first
+    real message. CRLF is a frame with a trailing \\r that json ignores.
+    """
+    task, socket_path = await _serve_on(tmp_path, "blank.sock")
+    try:
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        writer.write(b"\n" * 20 + b"   \n")
+        await writer.drain()
+        payload = json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                       "clientInfo": {"name": "probe", "version": "1"}},
+        })
+        writer.write((payload + "\r\n").encode())
+        await writer.drain()
+        reply = await _recv(reader)
+        assert reply["id"] == 1 and "result" in reply, reply
+        writer.close()
+        await writer.wait_closed()
+    finally:
+        task.cancel()
