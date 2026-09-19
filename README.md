@@ -299,7 +299,7 @@ because the parts that differ are the parts a Linux run cannot reach.
 | --- | --- | --- |
 | Linux | 6.18 / 7.2, CPython 3.13 | `SO_PEERCRED` |
 | macOS | 26.5.2, x86_64, CPython 3.12 | `getpeereid(2)` through ctypes |
-| Windows | 11 build 26100, CPython 3.12 | loopback token handshake, `icacls` ACL |
+| Windows | 11 build 26100, CPython 3.12, re-run 2026-09-19 at `3c9a40a` | loopback token handshake, `icacls` ACL, `serve_local` refusing the Unix-only arguments before any file is written |
 
 The macOS run is the one that mattered most. `getpeereid` is reached through
 ctypes and had never executed anywhere: Linux takes the `SO_PEERCRED` branch
