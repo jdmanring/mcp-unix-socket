@@ -254,7 +254,9 @@ async def test_the_loopback_token_file_is_not_readable_by_other_users(tmp_path):
         # would pass vacuously on Windows, which reports 0o666 for a file
         # icacls has locked to one account, so ask the platform who it
         # actually grants access to.
-        from mcp_unix_socket._local import principals_with_access as _principals_with_access
+        from mcp_unix_socket._local import (
+            principals_with_access as _principals_with_access,
+        )
         granted = _principals_with_access(f"{endpoint}.token")
         # On a failure the parsed names alone cannot say whether an extra entry
         # was inherited (icacls prefixes those with `(I)`, so `/inheritance:r`

@@ -18,8 +18,11 @@ jobs:
         python: ["3.12", "3.13"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@61b9e3751b92087fd0b06925ba6dd6314e06f089
+      - uses: astral-sh/setup-uv@f5548c55522a1db0af3c84f2af3d058bc9bc2de2
       - run: uv python install ${{ matrix.python }}
       - run: uv sync --all-extras --dev
+      - run: uv run ruff check .
       - run: uv run pytest -q
+      - run: uv build
+      - run: uv pip install --dry-run dist/*.whl

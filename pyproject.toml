@@ -6,10 +6,26 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [{name = "James Manring", email = "james_manring@yahoo.com"}]
+keywords = ["mcp", "unix-socket", "ipc", "transport"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries",
+]
 dependencies = ["mcp>=1.0"]
 
 [project.urls]
 Homepage = "https://github.com/jdmanring/mcp-unix-socket"
+Repository = "https://github.com/jdmanring/mcp-unix-socket"
+Issues = "https://github.com/jdmanring/mcp-unix-socket/issues"
+Changelog = "https://github.com/jdmanring/mcp-unix-socket/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["hatchling"]
@@ -22,7 +38,7 @@ packages = ["src/mcp_unix_socket"]
 "src/mcp_unix_socket/py.typed" = "mcp_unix_socket/py.typed"
 
 [dependency-groups]
-dev = ["pytest", "pytest-asyncio"]
+dev = ["pytest", "pytest-asyncio", "ruff"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

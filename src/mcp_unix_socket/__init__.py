@@ -13,6 +13,9 @@ This package does that: newline-delimited JSON-RPC over a Unix socket, with the
 socket created 0600 and the peer's uid checked before the first message.
 """
 
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _pkg_version
+
 from ._local import (
     IS_WINDOWS,
     open_local_connection,
@@ -21,10 +24,10 @@ from ._local import (
 )
 from ._peercred import PeerCredentialUnavailable, peer_uid
 from ._serve import (
-    MAX_SOCKET_PATH_BYTES,
-    SocketPathTooLong,
     DEFAULT_MAX_MESSAGE_BYTES,
+    MAX_SOCKET_PATH_BYTES,
     SocketInUse,
+    SocketPathTooLong,
     serve_unix,
     serve_unix_forever,
 )
@@ -33,8 +36,8 @@ from ._streams import UDSReadStream, UDSWriteStream
 __all__ = [
     "DEFAULT_MAX_MESSAGE_BYTES",
     "IS_WINDOWS",
-    "PeerCredentialUnavailable",
     "MAX_SOCKET_PATH_BYTES",
+    "PeerCredentialUnavailable",
     "SocketInUse",
     "SocketPathTooLong",
     "UDSReadStream",
@@ -46,4 +49,11 @@ __all__ = [
     "serve_unix",
     "serve_unix_forever",
 ]
-__version__ = "0.1.0"
+# Single-sourced from the installed distribution metadata so a wheel built
+# from a different source tree reports the version it shipped with. A
+# "0.0.0" fallback is the conventional sentinel for "not installed yet",
+# e.g. running from a checkout without `pip install -e`.
+try:
+    __version__ = _pkg_version("mcp-unix-socket")
+except PackageNotFoundError:
+    __version__ = "0.0.0"

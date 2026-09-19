@@ -31,7 +31,7 @@ to the stdio binding, carried over `AF_UNIX`.
 
 ## Install
 
-Not on PyPI yet.
+Git-only. The package is not on PyPI.
 
 ```sh
 uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket"
@@ -123,11 +123,13 @@ That is the property stdio cannot give you.
 
 If the socket is absent, `socat` exits non-zero at once and the client reports
 the server as failed to start, which is the behavior you want. To check a
-server by hand without a client, send the three opening messages:
+server by hand without a client, send the three opening messages. The
+`protocolVersion` here is illustrative; the SDK's negotiated default is
+`2025-03-26`, and any version the server accepts is fine for a probe:
 
 ```sh
 printf '%s\n' \
- '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}' \
+ '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}' \
  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
  '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
  | socat - UNIX-CONNECT:/run/user/1000/my-server.sock
@@ -186,7 +188,12 @@ as its first line.
 ```python
 from mcp_unix_socket import serve_local, open_local_connection
 
-await serve_local(server, "/run/user/1000/my-server.sock")   # or any path on Windows
+# Serve and connect run in separate processes in a real deployment, since
+# the server lives at the endpoint and a client reaches it across that
+# boundary. In one process they must run concurrently, e.g. with
+# `asyncio.create_task(serve_local(...))`, otherwise `serve_local` never
+# returns and the second line is never reached.
+await serve_local(server, "/run/user/1000/my-server.sock")
 reader, writer = await open_local_connection("/run/user/1000/my-server.sock")
 ```
 
@@ -239,7 +246,7 @@ ported to the current SDK. The framing, the permission mode and the peer check
 are unchanged from the original; the three fixes above were needed to make it
 run against `mcp` 2.x.
 
-Twenty-one tests, run over a real socket rather than a mock: an initialize and
+The tests, run over a real socket rather than a mock: an initialize and
 `tools/list` round trip, the 0600 mode, recovery from a stale socket file left
 by a previous process, refusal to take over a socket another process is still
 serving, a malformed frame not ending the session, a message larger than the
@@ -247,7 +254,7 @@ asyncio default crossing in both directions, the token handshake on the
 loopback transport and its file permissions, two clients served concurrently,
 that the package never calls `logging.basicConfig`, and that canceling the
 serve task settles within a second while a client is still connected, with the
-socket file unlinked. Seven are Unix-only and skip elsewhere.
+socket file unlinked. The Unix-specific ones skip on Windows.
 
 CI covers Linux, macOS and Windows across CPython 3.12 and 3.13.
 
@@ -331,7 +338,7 @@ Everything in `__all__`, so nothing exported here is undocumented.
 | Name | What it does |
 |---|---|
 | `peer_uid(sock)` | The uid owning the process at the other end. |
-| `PeerCredentialUnavailable` | Raised when the platform cannot report a peer credential on this socket. **The check fails closed elsewhere, so this is the one case that is allowed through**: a platform that cannot answer is not the same as a peer that answered wrongly. |
+| `PeerCredentialUnavailable` | Raised when the platform cannot report a peer credential on this socket. The peer check fails closed, so this **refuses the connection** as well: a check that cannot run has not passed. `require_same_uid=False` is the opt-out. |
 
 ### Constants and errors
 

@@ -10,6 +10,10 @@ from mcp.shared.message import SessionMessage
 from mcp.types import JSONRPCMessage
 from pydantic import TypeAdapter
 
+# Same default as the server's reader ceiling: 32 MiB. Inline rather than
+# imported to keep _streams free of a cycle through _serve.
+DEFAULT_MAX_MESSAGE_BYTES = 32 * 1024 * 1024
+
 # JSONRPCMessage is a union alias in the 2.x SDK rather than a model, so a
 # validating adapter is the supported way to build one from decoded JSON.
 _MESSAGE_ADAPTER: TypeAdapter = TypeAdapter(JSONRPCMessage)
@@ -58,6 +62,12 @@ class UDSReadStream:
         deserializes them into SessionMessages, and pushes them into the queue.
         """
         try:
+            # A run of bad frames means we are reading garbage rather than
+            # the tail of a message we have not found the boundary of yet.
+            # The same end-the-session rule applies: the next good line, if
+            # there is one, is past bytes we cannot trust, and continuing
+            # would parse unrelated input as the whole of a reply.
+            consecutive_failures = 0
             while True:
                 # Read until newline as per the serialization requirement
                 try:
@@ -81,6 +91,7 @@ class UDSReadStream:
                     rpc_message = _MESSAGE_ADAPTER.validate_python(data)
                     message = SessionMessage(message=rpc_message)
                     await self._queue.put(message)
+                    consecutive_failures = 0
                 except (
                     json.JSONDecodeError,
                     UnicodeDecodeError,
@@ -88,6 +99,10 @@ class UDSReadStream:
                     ValueError,
                 ) as e:
                     logger.error(f"Failed to deserialize MCP message: {e}")
+                    consecutive_failures += 1
+                    if consecutive_failures >= 10:
+                        logger.error("too many malformed frames, ending session")
+                        break
                     continue
         except asyncio.CancelledError:
             # Normal shutdown via __aexit__
@@ -151,8 +166,16 @@ class UDSWriteStream:
     Handles serialization of SessionMessages to JSON-lines format.
     """
 
-    def __init__(self, writer: asyncio.StreamWriter) -> None:
+    def __init__(
+        self,
+        writer: asyncio.StreamWriter,
+        max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
+    ) -> None:
         self._writer = writer
+        # Same ceiling as the reader, enforced on the write side too: a
+        # payload over the limit raises rather than getting truncated into a
+        # frame the peer cannot read.
+        self._max_message_bytes = max_message_bytes
 
     async def __aenter__(self) -> "UDSWriteStream":
         """Enter context; essentially a no-op but required for symmetry."""
@@ -173,10 +196,12 @@ class UDSWriteStream:
             logger.error(f"Error closing UDS write stream: {e}")
 
     async def aclose(self) -> None:
-        """Flush and close the underlying writer, tolerating an already-closed one."""
+        """Drain, close and wait for the underlying writer."""
         try:
             if not self._writer.is_closing():
                 await self._writer.drain()
+                self._writer.close()
+                await self._writer.wait_closed()
         except (OSError, RuntimeError, ConnectionError):
             pass
 
@@ -200,6 +225,14 @@ class UDSWriteStream:
                 serialized = json.dumps(payload_obj)
 
             payload = (serialized + "\n").encode("utf-8")
+
+            if len(payload) > self._max_message_bytes:
+                # Refuse to write a frame the peer's reader would reject,
+                # rather than write it and let the peer end the session.
+                raise ValueError(
+                    f"outbound message is {len(payload)} bytes; "
+                    f"limit is {self._max_message_bytes}"
+                )
 
             self._writer.write(payload)
             await self._writer.drain()

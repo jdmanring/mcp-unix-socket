@@ -1,0 +1,42 @@
+# Changelog
+
+## 0.1.0
+
+Initial release. Extracted from a memory server that had been running this
+transport, then ported to `mcp` 2.x.
+
+### Transport
+
+- Newline-delimited JSON-RPC over `AF_UNIX`, the framing the specification
+  asks a custom byte-stream transport to reuse.
+- `serve_unix` / `serve_unix_forever` for POSIX, `serve_loopback` for Windows,
+  `serve_local` for either.
+- Mode 0600 socket, peer-uid check via `SO_PEERCRED` (Linux) or `getpeereid`
+  (macOS, BSDs), optional shared-secret handshake.
+- Recovery from a stale socket file left by a killed process; refusal to
+  take over a socket another process is serving.
+- 32 MiB message ceiling in both directions, configurable.
+
+### SDK 2.x fixes
+
+- `JSONRPCMessage` built through `pydantic.TypeAdapter` rather than the
+  2.x union alias.
+- `InitializationOptions` constructed without `client_capabilities`.
+- Stream `aclose()` that drains, closes and waits, since the 2.x server
+  runner closes streams itself.
+- Tool registration via `Server.add_request_handler` rather than the
+  removed `@server.list_tools()` decorator.
+
+### Platform-specific behavior
+
+- `getpeereid(2)` reached through `ctypes` and exercised on macOS, where a
+  wrong call signature would have refused every connection rather than
+  degrading.
+- Stale-socket detection by file type, since the errno for connecting to a
+  regular file is `ECONNREFUSED` on Linux and `ENOTSOCK` on macOS.
+- Socket path length checked against `sun_path` (108 on Linux, 104 on
+  macOS) before binding, since macOS's default temp dir is already about
+  100 bytes deep.
+- Windows loopback token file's ACL verified through `principals_with_access`
+  rather than `st_mode`, since Windows reports 0o666 for a file `icacls` has
+  locked to one account.

@@ -153,6 +153,12 @@ async def serve_local(
             **kwargs,  # type: ignore[arg-type]
         )
         return
+    unsupported = {"auth_token", "require_same_uid"} & set(kwargs)
+    if unsupported:
+        raise TypeError(
+            f"serve_local on Windows does not support {sorted(unsupported)}; "
+            "the loopback transport uses its own token authentication"
+        )
     await serve_loopback(
         server,
         endpoint,
@@ -186,50 +192,59 @@ async def serve_loopback(
 
     token = secrets.token_hex(_TOKEN_BYTES)
     _write_secret(_token_file(endpoint), token)
-
-    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        try:
-            try:
-                line = await asyncio.wait_for(reader.readline(), timeout=5)
-            except (asyncio.TimeoutError, ValueError, OSError):
-                line = b""
-            if not secrets.compare_digest(line.decode("utf-8", "replace").strip(), token):
-                logger.warning("refused loopback connection with a bad or missing token")
-                writer.close()
-                return
-            async with (
-                UDSReadStream(reader) as read_stream,
-                UDSWriteStream(writer) as write_stream,
-            ):
-                await server.run(
-                    read_stream=read_stream,
-                    write_stream=write_stream,
-                    initialization_options=InitializationOptions(
-                        server_name=server_name,
-                        server_version=server_version,
-                        capabilities=server.get_capabilities(
-                            notification_options=NotificationOptions(),
-                            experimental_capabilities={},
-                        ),
-                    ),
-                )
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("session error")
-        finally:
-            writer.close()
-
-    instance = await asyncio.start_server(
-        handle, "127.0.0.1", 0, limit=max_message_bytes
-    )
-    port = instance.sockets[0].getsockname()[1]
-    _write_secret(_port_file(endpoint), str(port))
-    logger.info("listening on 127.0.0.1:%s (token authenticated)", port)
+    instance = None
     try:
+        async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            try:
+                try:
+                    line = await asyncio.wait_for(reader.readline(), timeout=5)
+                except (TimeoutError, ValueError, OSError):
+                    line = b""
+                if not secrets.compare_digest(line.decode("utf-8", "replace").strip(), token):
+                    logger.warning("refused loopback connection with a bad or missing token")
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except (OSError, RuntimeError):
+                        pass
+                    return
+                async with (
+                    UDSReadStream(reader) as read_stream,
+                    UDSWriteStream(writer, max_message_bytes=max_message_bytes) as write_stream,
+                ):
+                    await server.run(
+                        read_stream=read_stream,
+                        write_stream=write_stream,
+                        initialization_options=InitializationOptions(
+                            server_name=server_name,
+                            server_version=server_version,
+                            capabilities=server.get_capabilities(
+                                notification_options=NotificationOptions(),
+                                experimental_capabilities={},
+                            ),
+                        ),
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("session error")
+            finally:
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except (OSError, RuntimeError):
+                    pass
+
+        instance = await asyncio.start_server(
+            handle, "127.0.0.1", 0, limit=max_message_bytes
+        )
+        port = instance.sockets[0].getsockname()[1]
+        _write_secret(_port_file(endpoint), str(port))
+        logger.info("listening on 127.0.0.1:%s (token authenticated)", port)
         await asyncio.Event().wait()
     finally:
-        instance.close()
+        if instance is not None:
+            instance.close()
         for path in (_port_file(endpoint), _token_file(endpoint)):
             try:
                 path.unlink()

@@ -15,21 +15,11 @@ from mcp.server.lowlevel.server import NotificationOptions
 from mcp.server.models import InitializationOptions
 
 from ._peercred import PeerCredentialUnavailable, peer_uid
-from ._streams import UDSReadStream, UDSWriteStream
+from ._streams import DEFAULT_MAX_MESSAGE_BYTES, UDSReadStream, UDSWriteStream
 
 logger = logging.getLogger("mcp_unix_socket")
 
 __all__ = ["DEFAULT_MAX_MESSAGE_BYTES", "SocketInUse", "serve_unix", "serve_unix_forever"]
-
-# asyncio's stream default is 64 KiB, which a single tool result exceeds
-# routinely: a file read, a search result, a directory listing. A message over
-# the limit raises rather than truncating, so the limit is a hard ceiling on
-# message size and not a buffer hint.
-DEFAULT_MAX_MESSAGE_BYTES = 32 * 1024 * 1024
-
-# Long enough for a session to finish a tool call it has already started,
-# short enough that a wedged one does not hold shutdown open.
-_DRAIN_TIMEOUT_SECONDS = 5.0
 
 
 class SocketInUse(OSError):
@@ -124,7 +114,7 @@ async def _read_auth_line(reader: asyncio.StreamReader, expected: str) -> bool:
     """
     try:
         line = await asyncio.wait_for(reader.readline(), timeout=5)
-    except (asyncio.TimeoutError, ValueError, OSError):
+    except (TimeoutError, ValueError, OSError):
         return False
     return secrets.compare_digest(line.decode("utf-8", "replace").strip(), expected)
 
@@ -198,7 +188,7 @@ async def serve_unix(
 
             async with (
                 UDSReadStream(reader) as read_stream,
-                UDSWriteStream(writer) as write_stream,
+                UDSWriteStream(writer, max_message_bytes=max_message_bytes) as write_stream,
             ):
                 await server.run(
                     read_stream=read_stream,
@@ -237,10 +227,17 @@ async def serve_unix(
     extra = {}
     if "cleanup_socket" in inspect.signature(asyncio.start_unix_server).parameters:
         extra["cleanup_socket"] = True
-    instance = await asyncio.start_unix_server(
-        handle_connection, path=socket_path, limit=max_message_bytes, **extra
-    )
-    os.chmod(socket_path, 0o600)
+    # umask before bind so the socket file does not appear with permissive
+    # permissions in the window between create and chmod. Restored on every
+    # path, including the one where the bind itself raises.
+    old_umask = os.umask(0o077)
+    try:
+        instance = await asyncio.start_unix_server(
+            handle_connection, path=socket_path, limit=max_message_bytes, **extra
+        )
+        os.chmod(socket_path, 0o600)
+    finally:
+        os.umask(old_umask)
     logger.info(
         "listening on %s (mode 0600, max message %s bytes)", socket_path, max_message_bytes
     )
