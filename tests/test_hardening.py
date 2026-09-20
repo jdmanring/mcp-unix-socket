@@ -818,9 +818,15 @@ def test_the_default_connection_cap_scales_with_the_descriptor_limit():
     the soft limit is 262144 and fatal where it is 1024, which is what a
     systemd unit gets, and 508 connections were enough to wedge such a host.
     """
-    import resource
+    from mcp_unix_socket import _serve, default_max_connections
 
-    from mcp_unix_socket import default_max_connections
+    # `resource` is POSIX only; on Windows the derivation returns a fixed
+    # ceiling instead, and asserting the POSIX arithmetic there would fail for
+    # the same reason the import did.
+    if _serve.resource is None:
+        assert default_max_connections() == _serve.DEFAULT_MAX_CONNECTIONS
+        return
+    import resource
 
     soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
     derived = default_max_connections()
