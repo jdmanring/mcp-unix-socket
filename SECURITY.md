@@ -18,6 +18,15 @@ The socket is created mode 0600. The umask is set to 0o077 around the bind and
 the chmod is applied immediately after, so a permissive mode is never visible
 in the gap between create and chmod.
 
+Concurrent connections are capped, with the default derived from the
+process's descriptor limit. Each connection costs two descriptors, so a
+listener without a cap can be run out of them by any process running as the
+same user, which the peer-uid check cannot prevent because that process is
+the user. Measured under a 1024 limit: 508 idle connections, none of which
+sent a byte, exhausted the server and left a legitimate client unable to
+connect. It recovered once they were released. At the cap a new connection is
+closed rather than queued, so an open session is never disturbed.
+
 On Windows, which has no `AF_UNIX`, the package falls back to a loopback
 listener guarded by a 32-byte secret in a token file beside the endpoint. The
 token file's ACL is restricted to the current user via `icacls`. The loopback

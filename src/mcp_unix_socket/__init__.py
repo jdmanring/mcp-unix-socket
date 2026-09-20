@@ -28,6 +28,7 @@ from ._serve import (
     MAX_SOCKET_PATH_BYTES,
     SocketInUse,
     SocketPathTooLong,
+    default_max_connections,
     serve_unix,
     serve_unix_forever,
 )
@@ -42,6 +43,7 @@ __all__ = [
     "SocketPathTooLong",
     "UDSReadStream",
     "UDSWriteStream",
+    "default_max_connections",
     "open_local_connection",
     "peer_uid",
     "serve_local",

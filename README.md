@@ -86,6 +86,7 @@ so a stale socket cannot outlive a login and no other user can traverse it.
 | `require_same_uid` | `True` | Close a connection whose peer uid differs from this process's, or whose uid cannot be determined. See Security. |
 | `auth_token` | `None` | Require a shared secret as the connection's first line, in addition to the uid check. |
 | `max_message_bytes` | 32 MiB | Largest single JSON-RPC message, in either direction. |
+| `max_connections` | From `RLIMIT_NOFILE` | Concurrent connections; one over the cap is closed. `None` derives it, `default_max_connections()` reports the value. See Connections. |
 
 ## Message size
 
@@ -108,6 +109,32 @@ An outbound message that would exceed it is refused before a byte is written.
 The SDK's dispatcher turns that refusal into a JSON-RPC error reply naming
 both sizes, and the session continues: a tool result too large for the
 client's reader costs that one call, not the connection.
+
+## Connections
+
+Every open connection costs the serving process two descriptors: the accepted
+socket and the asyncio transport's. Measured at 2.00 per connection on
+Linux 3.13, so an uncapped listener can be run out of descriptors by any
+process running as the same user, which the peer-uid check cannot prevent
+because the process is that user.
+
+The cap is derived from the process's own descriptor limit rather than fixed
+at a number, because the resource being budgeted is descriptors: the same
+literal is generous where `RLIMIT_NOFILE` is 262144 and fatal where it is
+1024, which is what a systemd unit gets by default. `default_max_connections()`
+reports what this process would use, which is half the limit less 64
+descriptors of headroom, floored at 16.
+
+Measured under a 1024 limit: 508 idle connections, none of which ever sent a
+byte, were enough to exhaust the process and make a legitimate client unable
+to connect. The server recovered once they were released, so the exposure is
+a window rather than a permanent failure, but it is a window any same-user
+process can open.
+
+At the cap a new connection is closed rather than queued, matching the SDK's
+own `max_sessions` behavior on Streamable HTTP: sessions already open are
+never disturbed, and room frees as clients leave. Pass `max_connections=None`
+to remove the cap, or a number to set it yourself.
 
 ## Connect
 
@@ -302,9 +329,11 @@ socket file unlinked, that a listening socket inherited from a service manager
 is served and its path left alone, that an abstract-namespace name is refused,
 that the Linux peer uid is read unsigned, that blank lines on the wire are not
 counted as malformed frames, that a reply over the size limit costs one
-call rather than the session, and that both a Unix socket and a loopback
-endpoint report the same `serverInfo` on the legacy and the modern protocol
-era. The Unix-specific ones skip on Windows.
+call rather than the session, that both a Unix socket and a loopback endpoint
+report the same `serverInfo` on the legacy and the modern protocol era, that a
+connection over the cap is refused while open sessions keep working, and that
+closing the read stream returns even with a full queue. The Unix-specific ones
+skip on Windows.
 
 The CI workflow runs the suite on Linux, macOS and Windows across CPython 3.12
 and 3.13. While the repository is private the job is skipped, since Actions
@@ -429,6 +458,7 @@ Everything in `__all__`, so nothing exported here is undocumented.
 | `IS_WINDOWS` | `sys.platform == "win32"` | Which half of the transport this platform gets. |
 | `MAX_SOCKET_PATH_BYTES` | `107` on Linux, `103` elsewhere | What `sun_path` can carry, minus the terminator. macOS's default temporary directory is already about 100 bytes deep, so this is reached in practice rather than in theory. |
 | `DEFAULT_MAX_MESSAGE_BYTES` | `33554432` (32 MiB) | The frame ceiling, so a peer cannot exhaust memory with one unterminated line. |
+| `default_max_connections()` | `int` | The connection ceiling derived from this process's `RLIMIT_NOFILE`. Half the limit less 64 descriptors of headroom, floored at 16. |
 | `SocketPathTooLong` | | The path exceeds `MAX_SOCKET_PATH_BYTES`. Raised before binding, with both numbers in the message. |
 | `SocketInUse` | | Another process is already listening there. Raised rather than unlinking, because unlinking a live socket steals it. |
 

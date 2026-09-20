@@ -734,3 +734,150 @@ async def test_the_cleanup_socket_guard_asks_the_loop_not_the_helper():
         "the cleanup_socket guard no longer asks the loop, so on this Python "
         "an inherited socket's path will be unlinked on shutdown"
     )
+
+
+async def test_the_connection_count_is_capped_and_existing_sessions_survive(tmp_path):
+    """
+    An uncapped listener lets one local process run the server out of
+    descriptors. Measured: 2 fds per idle connection, and 508 of them wedged
+    a server under the 1024 soft limit a systemd unit gets by default, after
+    which a legitimate client could not connect. The peer-uid check does not
+    help, because the process is the same user.
+
+    At the cap the new connection is closed, not queued, so the sessions
+    already open keep working. That distinction is the point: a cap that
+    dropped existing sessions to admit new ones would be a worse defect than
+    the one it fixes.
+    """
+    from mcp_unix_socket import serve_loopback
+
+    endpoint = str(tmp_path / "capped")
+    task = asyncio.create_task(serve_loopback(build_server(), endpoint, max_connections=2))
+    try:
+        for _ in range(100):
+            if os.path.exists(f"{endpoint}.token"):
+                break
+            await asyncio.sleep(0.05)
+        assert os.path.exists(f"{endpoint}.token"), "loopback never wrote its token"
+
+        reader, writer = await open_local_connection(endpoint, loopback=True)
+        writer.write((json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                       "clientInfo": {"name": "first", "version": "1"}},
+        }) + "\n").encode())
+        await writer.drain()
+        first = json.loads(await asyncio.wait_for(reader.readline(), timeout=10))
+        assert first["id"] == 1, first
+
+        # Fill the cap: one more admitted, then refused ones. A refused
+        # connection is closed without a reply, so the read either returns
+        # empty or raises ConnectionResetError. Both are the refusal.
+        held = []
+        for _ in range(5):
+            r, w = await open_local_connection(endpoint, loopback=True)
+            try:
+                w.write((json.dumps({
+                    "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                               "clientInfo": {"name": "x", "version": "1"}},
+                }) + "\n").encode())
+                await w.drain()
+                line = await asyncio.wait_for(r.readline(), timeout=10)
+            except (ConnectionResetError, BrokenPipeError, TimeoutError):
+                line = b""
+            held.append((line, r, w))
+
+        admitted = [h for h in held if h[0]]
+        refused = [h for h in held if not h[0]]
+        assert refused, "the cap admitted every connection: nothing was refused"
+        assert len(admitted) <= 1, f"cap of 2 admitted {len(admitted) + 1} connections"
+
+        # The first session, opened before the cap was reached, still works.
+        writer.write((json.dumps({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {},
+        }) + "\n").encode())
+        await writer.drain()
+        later = json.loads(await asyncio.wait_for(reader.readline(), timeout=10))
+        assert later["id"] == 2 and "result" in later, later
+
+        for _, r, w in held:
+            w.close()
+        writer.close()
+        await writer.wait_closed()
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+
+def test_the_default_connection_cap_scales_with_the_descriptor_limit():
+    """
+    The budget is descriptors, so the ceiling is derived from the descriptor
+    limit rather than fixed at a literal. The same literal is generous where
+    the soft limit is 262144 and fatal where it is 1024, which is what a
+    systemd unit gets, and 508 connections were enough to wedge such a host.
+    """
+    import resource
+
+    from mcp_unix_socket import default_max_connections
+
+    soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+    derived = default_max_connections()
+
+    if soft != resource.RLIM_INFINITY:
+        # Two descriptors per connection, with headroom left for the rest of
+        # the process, so the cap can never be the thing that exhausts the
+        # limit it was derived from.
+        assert derived < soft / 2, (derived, soft)
+        assert derived > 0
+        # A tighter limit must not produce a larger cap.
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, soft))
+        except (OSError, ValueError):
+            pass
+        assert default_max_connections() == derived
+
+
+@pytest.mark.asyncio
+async def test_closing_the_read_stream_does_not_wait_for_a_full_queue():
+    """
+    `_read_loop`'s finally used `put_nowait` with a QueueFull guard and a
+    comment naming the hazard; `__aexit__` used `await put(None)`. With the
+    bounded 100-message queue full and no consumer draining, that await never
+    returns, so the handler stayed blocked inside the `async with` in
+    _serve.py. Reachable from a client that authenticates, sends more than 100
+    messages and stops reading.
+    """
+    from mcp_unix_socket import UDSReadStream
+
+    total = 150
+
+    class Flood:
+        """Feeds frames forever, then idles like an open socket with no data."""
+
+        def __init__(self, n: int) -> None:
+            self.n = n
+            self.finished = asyncio.Event()
+
+        async def readline(self) -> bytes:
+            if self.n <= 0:
+                await self.finished.wait()
+            self.n -= 1
+            return json.dumps({
+                "jsonrpc": "2.0",
+                "method": "notifications/progress",
+                "params": {"progressToken": "t", "progress": 1},
+            }).encode() + b"\n"
+
+    stream = UDSReadStream(Flood(total))
+    await stream.__aenter__()
+    # Let the read loop fill the queue to maxsize and block on put().
+    for _ in range(100):
+        if stream._queue.full():
+            break
+        await asyncio.sleep(0.02)
+    assert stream._queue.full(), "the queue never filled; the test proves nothing"
+
+    # No consumer drains. This is the shutdown path, and it must return.
+    await asyncio.wait_for(stream.__aexit__(None, None, None), timeout=5)

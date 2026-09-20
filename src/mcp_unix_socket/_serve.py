@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import logging
 import os
+import resource
 import secrets
 import socket
 import stat
@@ -72,6 +73,39 @@ def _socket_is_live(socket_path: str) -> bool:
 # so an ordinary path under TMPDIR overruns it.
 MAX_SOCKET_PATH_BYTES = 107 if sys.platform.startswith("linux") else 103
 
+# A connection costs two descriptors on the serving side: the accepted socket
+# and the asyncio transport's. Measured at 2.00/connection on Linux 3.13.
+# Anything left unfixed is a local denial of service: a peer-uid check does
+# not help against a process running as the same user, and 508 idle
+# connections were enough to wedge a server under the 1024 soft limit a
+# systemd unit gets by default, after which a legitimate client could not
+# connect at all.
+_FDS_PER_CONNECTION = 2
+# Descriptors the process needs for the listener, the import machinery, and
+# whatever the embedding application is doing. Subtracted before the cap is
+# derived, so a server at its connection limit is never also out of fds.
+_FD_HEADROOM = 64
+MIN_MAX_CONNECTIONS = 16
+
+
+def default_max_connections() -> int:
+    """
+    A connection ceiling derived from this process's descriptor limit.
+
+    The resource being budgeted is file descriptors, so the budget is read
+    from the descriptor limit rather than fixed at a number that means
+    different things on different hosts: the same literal is generous where
+    the soft limit is 262144 and fatal where it is 1024. Half the limit is
+    left for the rest of the process.
+    """
+    try:
+        soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+    except (OSError, ValueError):
+        return MIN_MAX_CONNECTIONS
+    if soft == resource.RLIM_INFINITY:
+        return 1024
+    return max(MIN_MAX_CONNECTIONS, (soft - _FD_HEADROOM) // _FDS_PER_CONNECTION)
+
 
 class SocketPathTooLong(ValueError):
     """The path is longer than sockaddr_un can carry on this platform."""
@@ -133,6 +167,7 @@ async def serve_unix(
     require_same_uid: bool = True,
     auth_token: str | None = None,
     max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
+    max_connections: int | None = None,
 ) -> None:
     """
     Serve `server` on a Unix domain socket at `socket_path` until cancelled.
@@ -153,8 +188,20 @@ async def serve_unix(
     a shared secret as the connection's first line as well, which is what
     protects a socket deliberately shared through group permissions.
 
+    Concurrent connections are capped at `max_connections`, defaulting to a
+    value derived from this process's descriptor limit. A connection over the
+    cap is closed rather than queued, so an existing session is never
+    disturbed. Each one costs two descriptors while it is open, so an
+    unlimited listener can be made to run the process out of descriptors by
+    any process running as the same user, which no peer check can prevent.
+
     Raises SocketInUse if another process is already listening on the path.
     """
+    if max_connections is None:
+        max_connections = default_max_connections()
+    elif max_connections <= 0:
+        raise ValueError("max_connections must be a positive number of connections")
+
     # asyncio's server waits for every active handler when it closes, and a
     # handler sits blocked reading from an idle client. Without tracking them
     # here, shutdown never completes while a client is connected.
@@ -172,6 +219,19 @@ async def serve_unix(
         if current is not None:
             sessions.add(current)
         try:
+            # Counted before any credential work, so a refused connection
+            # costs a close and a log line. `sessions` holds only the tasks
+            # that are still running, so the count frees itself as clients
+            # leave; the same set the shutdown path drains is the one that
+            # reports pressure, which keeps the two from disagreeing.
+            if len(sessions) > max_connections:
+                logger.warning(
+                    "refusing connection: %s of %s connections already open",
+                    len(sessions) - 1,
+                    max_connections,
+                )
+                await reject(writer)
+                return
             if require_same_uid:
                 sock = writer.get_extra_info("socket")
                 try:

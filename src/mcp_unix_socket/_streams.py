@@ -54,8 +54,20 @@ class UDSReadStream:
                 await self._read_task
             except asyncio.CancelledError:
                 pass
-        # Signal EOF to the consumer
-        await self._queue.put(None)
+        # Signal EOF to the consumer without waiting for room. This was an
+        # `await self._queue.put(None)`, which never returns once the bounded
+        # queue is full and nothing is draining it: a client that authenticates,
+        # sends more than the 100 messages and stops reading leaves the handler
+        # blocked here forever, inside the `async with` in _serve.py. The read
+        # loop's own finally below already used put_nowait for exactly this
+        # reason; this path did not, and that asymmetry was the defect.
+        try:
+            self._queue.put_nowait(None)
+        except asyncio.QueueFull:
+            # The consumer has stopped and the queue holds its last 100
+            # messages. Nothing will read the sentinel, so dropping it loses
+            # nothing that was not already unreachable.
+            logger.debug("queue full at close; consumer already stopped")
 
     async def _read_loop(self) -> None:
         """

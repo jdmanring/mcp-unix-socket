@@ -48,6 +48,22 @@
   gid was read as the uid, which refused the user's own connection on any
   account whose uid differs from its gid; measured on OpenBSD 7.9 as uid 2 /
   gid 5. `getpeereid` reports two integers and carries no layout to misread.
+- Concurrent connections are capped, defaulting to a value derived from the
+  process's `RLIMIT_NOFILE`. Nothing capped them before: each one costs two
+  descriptors, so 508 idle connections, none of which sent a byte, exhausted
+  a server under the 1024 soft limit a systemd unit gets by default and a
+  legitimate client could no longer connect. It recovered once they were
+  released, so the exposure is a window rather than a failure, but any
+  process running as the same user could open it and the peer-uid check
+  cannot prevent that. At the cap a new connection is closed rather than
+  queued, so open sessions are never disturbed. `max_connections=None`
+  removes the cap.
+- `UDSReadStream.__aexit__` no longer waits for room in its queue. It awaited
+  `put(None)` against a bounded 100-message queue, so a client that
+  authenticated, sent more than 100 messages and stopped reading left the
+  handler blocked there forever, inside the `async with` in `_serve.py`. The
+  read loop's own shutdown already used `put_nowait` with a `QueueFull`
+  guard for exactly this reason; the exit path did not.
 - The ruff findings that failed the first run of the CI lint step are
   cleared. No behavior change.
 

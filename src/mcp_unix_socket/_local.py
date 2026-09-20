@@ -23,7 +23,7 @@ from pathlib import Path
 
 from mcp.server import Server
 
-from ._serve import DEFAULT_MAX_MESSAGE_BYTES, serve_unix
+from ._serve import DEFAULT_MAX_MESSAGE_BYTES, default_max_connections, serve_unix
 
 logger = logging.getLogger("mcp_unix_socket")
 
@@ -134,6 +134,7 @@ async def serve_local(
     endpoint: str,
     *,
     max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
+    max_connections: int | None = None,
     **kwargs: object,
 ) -> None:
     """
@@ -148,6 +149,7 @@ async def serve_local(
             server,
             endpoint,
             max_message_bytes=max_message_bytes,
+            max_connections=max_connections,
             **kwargs,  # type: ignore[arg-type]
         )
         return
@@ -158,7 +160,12 @@ async def serve_local(
             "the loopback transport uses its own token authentication and "
             "always checks the peer"
         )
-    await serve_loopback(server, endpoint, max_message_bytes=max_message_bytes)
+    await serve_loopback(
+        server,
+        endpoint,
+        max_message_bytes=max_message_bytes,
+        max_connections=max_connections,
+    )
 
 
 async def serve_loopback(
@@ -166,6 +173,7 @@ async def serve_loopback(
     endpoint: str,
     *,
     max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
+    max_connections: int | None = None,
 ) -> None:
     """
     Serve on an ephemeral loopback port guarded by a shared secret.
@@ -177,6 +185,11 @@ async def serve_loopback(
     it unexercised.
     """
     from ._streams import UDSReadStream, UDSWriteStream
+
+    if max_connections is None:
+        max_connections = default_max_connections()
+    elif max_connections <= 0:
+        raise ValueError("max_connections must be a positive number of connections")
 
     token = secrets.token_hex(_TOKEN_BYTES)
     _write_secret(_token_file(endpoint), token)
@@ -191,6 +204,22 @@ async def serve_loopback(
             if current is not None:
                 sessions.add(current)
             try:
+                # Same ceiling as the Unix path, for the same reason: a
+                # connection costs descriptors whether or not it ever sends
+                # the token, and this transport's whole access control is a
+                # file the same user can read.
+                if len(sessions) > max_connections:
+                    logger.warning(
+                        "refusing loopback connection: %s of %s already open",
+                        len(sessions) - 1,
+                        max_connections,
+                    )
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except (OSError, RuntimeError):
+                        pass
+                    return
                 try:
                     line = await asyncio.wait_for(reader.readline(), timeout=5)
                 except (TimeoutError, ValueError, OSError):
