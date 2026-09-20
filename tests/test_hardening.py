@@ -649,3 +649,39 @@ async def test_loopback_serves_one_identity_on_both_protocol_eras(tmp_path):
 
     assert legacy["name"] == modern["name"] == "loopback-identity", (legacy, modern)
     assert legacy["version"] == modern["version"] == "2.3.4", (legacy, modern)
+
+
+def test_the_peer_uid_does_not_assume_the_linux_struct_layout(monkeypatch):
+    """
+    A platform that defines SO_PEERCRED does not necessarily use Linux's
+    struct. OpenBSD lays struct sockpeercred out as (uid, gid, pid), so
+    unpacking it as Linux's (pid, uid, gid) reads the peer's gid and calls it
+    the uid. On an account whose uid differs from its gid that refuses the
+    user's own connection: measured on OpenBSD 7.9 as uid 2 / gid 5, which
+    logged "refused connection from uid 5, expected 2".
+
+    The guard is ordering, which the platform cannot be trusted to enforce:
+    getpeereid reports two integers and has no layout to misread, so it is
+    consulted first and SO_PEERCRED is reached only on Linux. Here a
+    getpeereid that resolves must win even though SO_PEERCRED also exists,
+    which is the OpenBSD combination.
+    """
+    import socket as socket_mod
+
+    from mcp_unix_socket import _peercred
+
+    def fake_getpeereid(_fd, uid_ptr, gid_ptr):
+        uid_ptr._obj.value = 4242
+        gid_ptr._obj.value = 4343
+        return 0
+
+    def explode(*_args, **_kwargs):
+        raise AssertionError("SO_PEERCRED was used although getpeereid resolved")
+
+    monkeypatch.setattr(_peercred, "_GETPEEREID", fake_getpeereid)
+    monkeypatch.setattr(_peercred, "_linux_peer_uid", explode)
+    # The option exists here, which is exactly the OpenBSD case: its presence
+    # must not be what selects the branch.
+    assert hasattr(socket_mod, "SO_PEERCRED"), "this host has no SO_PEERCRED to shadow"
+
+    assert _peercred.peer_uid(socket_mod.socket()) == 4242

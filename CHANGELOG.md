@@ -35,6 +35,13 @@
   `auth_token` and `require_same_uid`. Those two were named individually, so
   a later addition to the Unix signature would have been dropped silently on
   the loopback path instead of refused.
+- The peer uid is read through `getpeereid(2)` wherever it resolves, and
+  through `SO_PEERCRED` only on Linux. The branch was chosen by whether the
+  option existed, then unpacked Linux's `struct ucred`, which OpenBSD defines
+  as `struct sockpeercred` with the fields in another order. There the peer's
+  gid was read as the uid, which refused the user's own connection on any
+  account whose uid differs from its gid; measured on OpenBSD 7.9 as uid 2 /
+  gid 5. `getpeereid` reports two integers and carries no layout to misread.
 - The ruff findings that failed the first run of the CI lint step are
   cleared. No behavior change.
 

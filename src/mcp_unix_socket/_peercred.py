@@ -5,6 +5,7 @@ import ctypes.util
 import logging
 import socket
 import struct
+import sys
 
 logger = logging.getLogger("mcp_unix_socket")
 
@@ -20,6 +21,13 @@ def _linux_peer_uid(sock: socket.socket) -> int:
     # them signed turns uid 4294967294 (the overflow uid) into -2, which then
     # never matches os.getuid() and is refused with a nonsense number in the
     # log rather than the real one.
+    #
+    # This layout is Linux's. OpenBSD defines SO_PEERCRED as well but lays out
+    # struct sockpeercred as (uid_t, gid_t, pid_t), so unpacking it here reads
+    # the peer's gid and calls it the uid. That refused every connection from
+    # an account whose uid differs from its gid, reproduced on OpenBSD 7.9 as
+    # uid 2 / gid 5 logging "refused connection from uid 5, expected 2". The
+    # option is only used where the layout is the one above; see peer_uid.
     creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"))
     _pid, uid, _gid = struct.unpack("iII", creds)
     return uid
@@ -27,10 +35,12 @@ def _linux_peer_uid(sock: socket.socket) -> int:
 
 def _load_getpeereid():
     """
-    getpeereid(2) on the BSDs and macOS, which have no SO_PEERCRED.
+    getpeereid(2), which macOS and the BSDs provide.
 
-    Resolved once at import. Returning None here is the ordinary result on
-    Linux, where the symbol does not exist.
+    Resolved once at import. None is the ordinary result on Linux, where the
+    symbol does not exist. Its presence is what selects the branch: it reports
+    the credentials as two integers, so unlike SO_PEERCRED it carries no
+    struct layout that a platform could define differently.
     """
     name = ctypes.util.find_library("c")
     if name is None:
@@ -63,14 +73,21 @@ def peer_uid(sock: socket.socket) -> int:
     The uid owning the process at the other end of `sock`.
 
     Raises PeerCredentialUnavailable where the platform offers no interface,
-    which the caller treats as a refusal rather than a pass. Linux answers
-    through SO_PEERCRED; macOS and the BSDs have no such option and answer
-    through getpeereid(2) instead.
+    which the caller treats as a refusal rather than a pass.
+
+    getpeereid(2) is preferred wherever it resolves, because it reports the
+    credentials as two integers and has no struct layout to get wrong. It
+    covers macOS and the BSD libc family. Resolving and returning the right
+    uid was measured on macOS 26.5.2, FreeBSD 15.1 and OpenBSD 7.9.
+
+    SO_PEERCRED is the fallback for Linux, where struct ucred is the layout
+    `_linux_peer_uid` unpacks. The option's presence is not evidence of that
+    layout: OpenBSD defines SO_PEERCRED too, with a different struct.
     """
-    if hasattr(socket, "SO_PEERCRED"):
-        return _linux_peer_uid(sock)
     if _GETPEEREID is not None:
         return _bsd_peer_uid(sock)
+    if sys.platform.startswith("linux") and hasattr(socket, "SO_PEERCRED"):
+        return _linux_peer_uid(sock)
     raise PeerCredentialUnavailable(
         "no peer credential interface on this platform (tried SO_PEERCRED, getpeereid)"
     )

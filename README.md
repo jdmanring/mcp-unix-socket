@@ -167,12 +167,23 @@ DNS-rebinding guard off by default, for backwards compatibility, so a local
 HTTP server on the defaults accepts a request from any origin.
 
 Each connection's peer uid is checked before any message is read, and a
-connection from another uid is closed. Linux answers through `SO_PEERCRED`;
-macOS and the BSDs have no such option and answer through `getpeereid(2)`,
-reached with `ctypes`. Where neither is available the connection is **refused**,
-because a check that could not run has not passed. `require_same_uid=False`
-turns the whole check off, for a socket deliberately shared through group
-permissions.
+connection from another uid is closed. `getpeereid(2)`, reached with `ctypes`,
+answers on macOS and the BSDs; Linux answers through `SO_PEERCRED`. The
+`getpeereid` branch is preferred wherever it resolves, because it reports the
+credentials as two integers and has no struct layout to get wrong.
+
+That preference is deliberate. OpenBSD defines `SO_PEERCRED` too, but lays out
+`struct sockpeercred` as `(uid, gid, pid)` where Linux's `struct ucred` is
+`(pid, uid, gid)`, so reading it the Linux way returns the peer's **gid** as
+the uid. On an account whose uid differs from its gid that refuses the user's
+own connection to their own server; measured on OpenBSD 7.9 running as uid 2 /
+gid 5, which logged `refused connection from uid 5, expected 2`. The
+`getpeereid` branch sidesteps it rather than special-casing the struct, and
+`SO_PEERCRED` is now used only on Linux, where the layout is the one above.
+
+Where neither interface is available the connection is **refused**, because a
+check that could not run has not passed. `require_same_uid=False` turns the
+whole check off, for a socket deliberately shared through group permissions.
 
 `auth_token` adds a shared secret, sent as the connection's first line and
 compared with `secrets.compare_digest` so a wrong token cannot be recovered a
@@ -183,7 +194,8 @@ Windows transport below, which has no peer credential to check.
 ### Path length
 
 A socket address is a fixed-size field: 108 bytes on Linux, 104 on macOS and
-the BSDs. An overlong path is rejected before the server does any work, with
+the BSDs (FreeBSD 15.1 measured at the boundary: a 103-byte path binds, 104
+raises). An overlong path is rejected before the server does any work, with
 `SocketPathTooLong` naming both numbers, rather than failing at `bind` with an
 `OSError` that names neither. This is easy to hit on macOS by accident, where
 the default temporary directory is already about 100 bytes deep, so put the
@@ -289,8 +301,10 @@ serve task settles within a second while a client is still connected, with the
 socket file unlinked, that a listening socket inherited from a service manager
 is served and its path left alone, that an abstract-namespace name is refused,
 that the Linux peer uid is read unsigned, that blank lines on the wire are not
-counted as malformed frames, and that a reply over the size limit costs one
-call rather than the session. The Unix-specific ones skip on Windows.
+counted as malformed frames, that a reply over the size limit costs one
+call rather than the session, and that both a Unix socket and a loopback
+endpoint report the same `serverInfo` on the legacy and the modern protocol
+era. The Unix-specific ones skip on Windows.
 
 The CI workflow runs the suite on Linux, macOS and Windows across CPython 3.12
 and 3.13. While the repository is private the job is skipped, since Actions
@@ -305,8 +319,10 @@ because the parts that differ are the parts a Linux run cannot reach.
 | platform | verified on | what it establishes |
 | --- | --- | --- |
 | Linux | 6.18 / 7.2, CPython 3.13 | `SO_PEERCRED` |
-| macOS | 26.5.2, x86_64, CPython 3.12 | `getpeereid(2)` through ctypes |
-| Windows | 11 build 26100, CPython 3.12, re-run 2026-09-19 at `fd40995` | loopback token handshake, `icacls` ACL, `serve_local` refusing the Unix-only arguments before any file is written, the loopback listener canceling its open sessions on shutdown |
+| macOS | 26.5.2, x86_64, CPython 3.12, re-run 2026-09-20 at `7c2f604` | `getpeereid(2)` through ctypes, the full suite (31 passed, 4 skipped) |
+| FreeBSD | 15.1-RELEASE-p1, amd64, CPython 3.12, 2026-09-20 at `7c2f604` | `getpeereid(2)` returning the right uid, `sun_path` at the boundary (a 103-byte path binds, 104 raises), the full suite (31 passed, 4 skipped) |
+| OpenBSD | 7.9, amd64, CPython 3.13, 2026-09-20 at `7c2f604` | `getpeereid(2)`; and the defect it fixes, `SO_PEERCRED` laid out as OpenBSD's `struct sockpeercred`, which returned the gid as the uid and refused a uid 2 / gid 5 account its own connection |
+| Windows | 11 build 26100, CPython 3.12, re-run 2026-09-20 at `7c2f604` | loopback token handshake, `icacls` ACL, `serve_local` refusing the Unix-only arguments before any file is written, the loopback listener canceling its open sessions on shutdown, both protocol eras reporting one `serverInfo` on the loopback endpoint (9 passed, 26 skipped) |
 
 The macOS run is the one that mattered most. `getpeereid` is reached through
 ctypes and had never executed anywhere: Linux takes the `SO_PEERCRED` branch
