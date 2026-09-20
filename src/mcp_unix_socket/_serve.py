@@ -4,12 +4,16 @@ import asyncio
 import inspect
 import logging
 import os
-import resource
 import secrets
 import socket
 import stat
 import sys
 import traceback
+
+try:  # POSIX only; there is no descriptor limit to read on Windows.
+    import resource
+except ImportError:  # pragma: no cover - exercised on the Windows legs
+    resource = None  # type: ignore[assignment]
 
 from mcp.server import Server
 
@@ -86,6 +90,8 @@ _FDS_PER_CONNECTION = 2
 # derived, so a server at its connection limit is never also out of fds.
 _FD_HEADROOM = 64
 MIN_MAX_CONNECTIONS = 16
+# Used where no descriptor limit can be read, including Windows.
+DEFAULT_MAX_CONNECTIONS = 1024
 
 
 def default_max_connections() -> int:
@@ -98,12 +104,17 @@ def default_max_connections() -> int:
     the soft limit is 262144 and fatal where it is 1024. Half the limit is
     left for the rest of the process.
     """
+    if resource is None:
+        # Windows has no RLIMIT_NOFILE and no per-process descriptor table to
+        # exhaust in the same way. A fixed ceiling still bounds the resource
+        # the accept loop and its tasks consume.
+        return DEFAULT_MAX_CONNECTIONS
     try:
         soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
     except (OSError, ValueError):
-        return MIN_MAX_CONNECTIONS
+        return DEFAULT_MAX_CONNECTIONS
     if soft == resource.RLIM_INFINITY:
-        return 1024
+        return DEFAULT_MAX_CONNECTIONS
     return max(MIN_MAX_CONNECTIONS, (soft - _FD_HEADROOM) // _FDS_PER_CONNECTION)
 
 

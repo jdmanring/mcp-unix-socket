@@ -881,3 +881,21 @@ async def test_closing_the_read_stream_does_not_wait_for_a_full_queue():
 
     # No consumer drains. This is the shutdown path, and it must return.
     await asyncio.wait_for(stream.__aexit__(None, None, None), timeout=5)
+
+
+def test_the_connection_cap_survives_a_platform_without_resource(monkeypatch):
+    """
+    `resource` is POSIX only, so importing it at module scope broke the import
+    on Windows, which runs the loopback transport and nothing else. Caught by
+    running the suite on the Windows guest, not by the Linux run.
+
+    The Windows branch is simulated here so a Linux-only run still covers it:
+    `monkeypatch` makes the module None, which is what the guarded import
+    leaves in place, and the derivation must still return a usable ceiling
+    rather than raising.
+    """
+    from mcp_unix_socket import _serve
+
+    monkeypatch.setattr(_serve, "resource", None)
+    assert _serve.default_max_connections() == _serve.DEFAULT_MAX_CONNECTIONS
+    assert _serve.DEFAULT_MAX_CONNECTIONS > 0
