@@ -11,8 +11,6 @@ import sys
 import traceback
 
 from mcp.server import Server
-from mcp.server.lowlevel.server import NotificationOptions
-from mcp.server.models import InitializationOptions
 
 from ._peercred import PeerCredentialUnavailable, peer_uid
 from ._streams import DEFAULT_MAX_MESSAGE_BYTES, UDSReadStream, UDSWriteStream
@@ -132,8 +130,6 @@ async def serve_unix(
     socket_path: str | None = None,
     *,
     sock: socket.socket | None = None,
-    server_name: str = "mcp-unix-socket",
-    server_version: str = "0.1.0",
     require_same_uid: bool = True,
     auth_token: str | None = None,
     max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
@@ -206,17 +202,15 @@ async def serve_unix(
                 UDSReadStream(reader) as read_stream,
                 UDSWriteStream(writer, max_message_bytes=max_message_bytes) as write_stream,
             ):
+                # Identity comes from the Server, not from arguments here.
+                # The SDK reads the modern era's serverInfo from Server's own
+                # constructor fields, so any identity passed separately would
+                # be reported to legacy clients and silently dropped for
+                # modern ones. One source cannot disagree with itself.
                 await server.run(
                     read_stream=read_stream,
                     write_stream=write_stream,
-                    initialization_options=InitializationOptions(
-                        server_name=server_name,
-                        server_version=server_version,
-                        capabilities=server.get_capabilities(
-                            notification_options=NotificationOptions(),
-                            experimental_capabilities={},
-                        ),
-                    ),
+                    initialization_options=server.create_initialization_options(),
                 )
         except asyncio.CancelledError:
             # The server is shutting down. Swallowing this would leave the

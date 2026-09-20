@@ -133,8 +133,6 @@ async def serve_local(
     server: Server,
     endpoint: str,
     *,
-    server_name: str = "mcp-unix-socket",
-    server_version: str = "0.1.0",
     max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
     **kwargs: object,
 ) -> None:
@@ -149,33 +147,24 @@ async def serve_local(
         await serve_unix(
             server,
             endpoint,
-            server_name=server_name,
-            server_version=server_version,
             max_message_bytes=max_message_bytes,
             **kwargs,  # type: ignore[arg-type]
         )
         return
-    unsupported = {"auth_token", "require_same_uid"} & set(kwargs)
+    unsupported = set(kwargs)
     if unsupported:
         raise TypeError(
             f"serve_local on Windows does not support {sorted(unsupported)}; "
-            "the loopback transport uses its own token authentication"
+            "the loopback transport uses its own token authentication and "
+            "always checks the peer"
         )
-    await serve_loopback(
-        server,
-        endpoint,
-        server_name=server_name,
-        server_version=server_version,
-        max_message_bytes=max_message_bytes,
-    )
+    await serve_loopback(server, endpoint, max_message_bytes=max_message_bytes)
 
 
 async def serve_loopback(
     server: Server,
     endpoint: str,
     *,
-    server_name: str = "mcp-unix-socket",
-    server_version: str = "0.1.0",
     max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
 ) -> None:
     """
@@ -187,9 +176,6 @@ async def serve_loopback(
     Windows path with no coverage but the platform check would mean shipping
     it unexercised.
     """
-    from mcp.server.lowlevel.server import NotificationOptions
-    from mcp.server.models import InitializationOptions
-
     from ._streams import UDSReadStream, UDSWriteStream
 
     token = secrets.token_hex(_TOKEN_BYTES)
@@ -221,17 +207,14 @@ async def serve_loopback(
                     UDSReadStream(reader) as read_stream,
                     UDSWriteStream(writer, max_message_bytes=max_message_bytes) as write_stream,
                 ):
+                    # Identity comes from the Server, as in serve_unix:
+                    # the modern era reads serverInfo from Server's own
+                    # constructor fields, so neither transport may carry a
+                    # second, divergent copy.
                     await server.run(
                         read_stream=read_stream,
                         write_stream=write_stream,
-                        initialization_options=InitializationOptions(
-                            server_name=server_name,
-                            server_version=server_version,
-                            capabilities=server.get_capabilities(
-                                notification_options=NotificationOptions(),
-                                experimental_capabilities={},
-                            ),
-                        ),
+                        initialization_options=server.create_initialization_options(),
                     )
             except asyncio.CancelledError:
                 raise

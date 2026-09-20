@@ -64,7 +64,7 @@ async def _recv(reader: asyncio.StreamReader) -> dict:
 @pytest.mark.asyncio
 async def test_a_client_can_initialize_and_list_tools_over_the_socket(tmp_path):
     socket_path = str(tmp_path / "test.sock")
-    task = asyncio.create_task(serve_unix(build_server(), socket_path, server_name="test-server"))
+    task = asyncio.create_task(serve_unix(build_server(), socket_path))
     for _ in range(100):
         if os.path.exists(socket_path):
             break
@@ -242,7 +242,7 @@ async def test_the_server_can_run_on_an_inherited_listening_socket(tmp_path):
     listener.bind(socket_path)
     listener.listen()
     listener.setblocking(False)
-    task = asyncio.create_task(serve_unix(build_server(), sock=listener, server_name="inherited"))
+    task = asyncio.create_task(serve_unix(build_server(), sock=listener))
     try:
         await asyncio.sleep(0.1)
         reader, writer = await asyncio.open_unix_connection(socket_path)
@@ -252,7 +252,11 @@ async def test_the_server_can_run_on_an_inherited_listening_socket(tmp_path):
                        "clientInfo": {"name": "t", "version": "0"}},
         })
         reply = await _recv(reader)
-        assert reply["result"]["serverInfo"]["name"] == "inherited"
+        # Identity comes from the Server, which build_server names
+        # "test-server". Passing it as an argument to serve_unix is gone:
+        # the modern era reads serverInfo from the Server's own fields, so a
+        # separately-passed name reached legacy clients and no one else.
+        assert reply["result"]["serverInfo"]["name"] == "test-server"
         writer.close()
         await writer.wait_closed()
     finally:
@@ -303,3 +307,65 @@ async def test_blank_lines_and_crlf_do_not_count_as_malformed_frames(tmp_path):
         await writer.wait_closed()
     finally:
         task.cancel()
+
+
+@pytest.mark.asyncio
+async def test_both_protocol_eras_report_the_servers_own_identity(tmp_path):
+    """
+    A legacy handshake and a modern `server/discover` must agree on who the
+    server is.
+
+    They did not. `serve_unix` passed `server_name` and `server_version` into
+    `InitializationOptions`, which only the handshake reads; the 2026-07-28
+    era stamps `serverInfo` from the `Server`'s own constructor fields, so a
+    Server named `X` served as `mcp-unix-socket` answered a modern client with
+    `X` and an empty version, and a legacy client with `mcp-unix-socket`. Two
+    identities for one server, decided by which era asked.
+
+    The identity now comes from one source, so this asserts agreement rather
+    than either half: a fix that only moved the arguments would satisfy
+    either era alone.
+    """
+    server = Server("identity-probe", version="7.8.9")
+    socket_path = str(tmp_path / "identity.sock")
+    task = asyncio.create_task(serve_unix(server, socket_path))
+    for _ in range(100):
+        if os.path.exists(socket_path):
+            break
+        await asyncio.sleep(0.05)
+    assert os.path.exists(socket_path), "the socket was never created"
+
+    try:
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        await _send(writer, {
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                       "clientInfo": {"name": "probe", "version": "1"}},
+        })
+        legacy = (await _recv(reader))["result"]["serverInfo"]
+        writer.close()
+        await writer.wait_closed()
+
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        await _send(writer, {
+            "jsonrpc": "2.0", "id": 2, "method": "server/discover",
+            "params": {"_meta": {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientCapabilities": {},
+            }},
+        })
+        modern = (await _recv(reader))["result"]["_meta"][
+            "io.modelcontextprotocol/serverInfo"
+        ]
+        writer.close()
+        await writer.wait_closed()
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert legacy["name"] == "identity-probe", legacy
+    assert modern["name"] == "identity-probe", modern
+    # An empty version is the SDK's "unversioned server" reading, and it is
+    # what the modern era reported while the legacy one reported 0.1.0.
+    assert legacy["version"] == modern["version"] == "7.8.9", (legacy, modern)
