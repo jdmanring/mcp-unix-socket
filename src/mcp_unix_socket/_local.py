@@ -19,17 +19,26 @@ import os
 import secrets
 import subprocess
 import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from mcp.server import Server
 
 from ._serve import DEFAULT_MAX_MESSAGE_BYTES, default_max_connections, serve_unix
+from ._streams import UDSReadStream, UDSWriteStream
 
 logger = logging.getLogger("mcp_unix_socket")
 
 IS_WINDOWS = sys.platform == "win32"
 
-__all__ = ["IS_WINDOWS", "open_local_connection", "serve_local", "serve_loopback"]
+__all__ = [
+    "IS_WINDOWS",
+    "open_local_connection",
+    "open_local_transport",
+    "serve_local",
+    "serve_loopback",
+]
 
 _TOKEN_BYTES = 32
 
@@ -184,8 +193,6 @@ async def serve_loopback(
     Windows path with no coverage but the platform check would mean shipping
     it unexercised.
     """
-    from ._streams import UDSReadStream, UDSWriteStream
-
     if max_connections is None:
         max_connections = default_max_connections()
     elif max_connections <= 0:
@@ -314,3 +321,45 @@ async def open_local_connection(
         writer.write((auth_token + "\n").encode("utf-8"))
         await writer.drain()
     return reader, writer
+
+
+@asynccontextmanager
+async def open_local_transport(
+    endpoint: str,
+    *,
+    max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
+    auth_token: str | None = None,
+    loopback: bool | None = None,
+) -> AsyncIterator[tuple[UDSReadStream, UDSWriteStream]]:
+    """
+    Connect to a `serve_local` endpoint as an `mcp.Client` transport.
+
+    The SDK has no Unix-socket client, so a caller would otherwise compose
+    `open_local_connection` with `UDSReadStream` and `UDSWriteStream` by hand.
+    That composition is short but not obvious, and one detail decides whether
+    it works: `max_message_bytes` is two independent ceilings, the reader's and
+    the writer's, so a value passed to one and defaulted on the other lets a
+    frame through that the peer's reader then rejects, ending the session. This
+    applies one value to both, from this one argument.
+
+    It is an async context manager rather than a class because that is all the
+    SDK requires, and a caller keeps every `Client` option:
+
+        async with Client(open_local_transport("/run/user/1000/my-server.sock")) as client:
+            tools = await client.list_tools()
+
+    There is no reconnect here. An MCP session is stateful and the SDK's
+    dispatcher is single-shot, so a retry is the caller's to make, with a new
+    `Client`.
+    """
+    reader, writer = await open_local_connection(
+        endpoint,
+        max_message_bytes=max_message_bytes,
+        auth_token=auth_token,
+        loopback=loopback,
+    )
+    async with (
+        UDSReadStream(reader) as read_stream,
+        UDSWriteStream(writer, max_message_bytes=max_message_bytes) as write_stream,
+    ):
+        yield read_stream, write_stream

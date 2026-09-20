@@ -180,6 +180,45 @@ printf '%s\n' \
 
 An initialize result and a tool list come back on stdout.
 
+### From Python
+
+For a client you are writing yourself, the package supplies the transport. The
+SDK has no Unix-socket client, but `mcp.Client` accepts any async context
+manager that yields a read and a write stream, which is what
+`open_local_transport` is:
+
+```python
+from mcp import Client
+from mcp_unix_socket import open_local_transport
+
+async with Client(open_local_transport("/run/user/1000/my-server.sock")) as client:
+    tools = await client.list_tools()
+```
+
+Every `Client` option is still yours, because this is the transport rather than
+a client: `mode`, `read_timeout_seconds` and the callbacks all pass through
+unchanged.
+
+Use it rather than composing the connection yourself. `max_message_bytes` is
+two independent ceilings, the reader's and the writer's, and they govern
+opposite directions: the reader bounds what the client can receive, the writer
+what it will send. A value applied to one and left default on the other lets a
+frame through that the peer then rejects, and the peer ends the session for it.
+`open_local_transport` applies one value to both.
+
+### There is no reconnect
+
+An MCP session is stateful: the initialize handshake, the negotiated protocol
+version, and whatever server-side context the session holds. Reconnecting is
+therefore not resuming, it is starting a different session, and anything the
+caller held across it (subscriptions, resource handles, roots) now points at a
+session that no longer exists. The SDK's own transports do not retry either,
+and its dispatcher is single-shot.
+
+So a retry is the caller's to make, which means constructing a new `Client` and
+re-establishing whatever the application needs. That is a policy decision about
+your application's state, not something a transport can make for you.
+
 ## Security
 
 Three measures. The first two are on by default.
@@ -314,8 +353,8 @@ whose params are absent and so are never validated.
 
 Extracted from a memory server that had been running this transport, then
 ported to the current SDK. The framing, the permission mode and the peer check
-are unchanged from the original; the three fixes above were needed to make it
-run against `mcp` 2.x.
+are unchanged from the original; the fixes listed under SDK compatibility above
+were needed to make it run against `mcp` 2.x.
 
 The tests, run over a real socket rather than a mock: an initialize and
 `tools/list` round trip, the 0600 mode, recovery from a stale socket file left
@@ -331,9 +370,10 @@ that the Linux peer uid is read unsigned, that blank lines on the wire are not
 counted as malformed frames, that a reply over the size limit costs one
 call rather than the session, that both a Unix socket and a loopback endpoint
 report the same `serverInfo` on the legacy and the modern protocol era, that a
-connection over the cap is refused while open sessions keep working, and that
-closing the read stream returns even with a full queue. The Unix-specific ones
-skip on Windows.
+connection over the cap is refused while open sessions keep working, that
+closing the read stream returns even with a full queue, and that an SDK
+`Client` driving this package's own transport completes a large round trip in
+both directions. The Unix-specific ones skip on Windows.
 
 The CI workflow runs the suite on Linux, macOS and Windows across CPython 3.12
 and 3.13. While the repository is private the job is skipped, since Actions
@@ -401,9 +441,8 @@ and `auth_token` still apply; they are about the connection, not the file.
 Cancel the task returned by `serve_unix`, or send the process an interrupt if
 it runs under `serve_unix_forever`. Both listeners, the Unix-socket one and
 the loopback one `serve_local` falls back to on Windows, cancel their open
-sessions,
-closes the socket and unlinks the socket file, and does so without waiting on
-clients that are connected but idle.
+sessions, close their socket and unlink the socket file, and do so without
+waiting on clients that are connected but idle.
 
 That last part is the reason this does not call `asyncio.Server.serve_forever`.
 On cancellation that method runs `close()` and then awaits `wait_closed()`
@@ -442,6 +481,7 @@ Everything in `__all__`, so nothing exported here is undocumented.
 | Name | What it does |
 |---|---|
 | `open_local_connection(endpoint)` | Connects to a `serve_local` endpoint, whichever transport it landed on. |
+| `open_local_transport(endpoint, ...)` | The `mcp.Client` transport for a `serve_local` endpoint, applying one `max_message_bytes` to both directions. |
 | `UDSReadStream`, `UDSWriteStream` | The stream pair the SDK's session is driven with, for a caller wiring its own transport. |
 
 ### Asking about the peer

@@ -64,6 +64,18 @@
   handler blocked there forever, inside the `async with` in `_serve.py`. The
   read loop's own shutdown already used `put_nowait` with a `QueueFull`
   guard for exactly this reason; the exit path did not.
+- `open_local_transport` returns an `mcp.Client` transport for a `serve_local`
+  endpoint. The SDK ships no Unix-socket client, so a Python caller previously
+  composed `open_local_connection` with the two stream classes by hand. One
+  detail decided whether that composition worked: `max_message_bytes` is two
+  independent ceilings governing opposite directions, so a value applied to one
+  and defaulted on the other let a frame through that the peer rejected, ending
+  the session. This applies one value to both.
+- `UDSWriteStream.__aexit__` and `aclose` no longer propagate the
+  `CancelledError` that `wait_closed()` raises when the surrounding task is
+  being torn down, which is the ordinary case for a transport exiting. Both
+  suppress it only when this task's own cancellation is not pending, matching
+  `UDSReadStream.aclose`, so a caller canceling us is still never swallowed.
 - The ruff findings that failed the first run of the CI lint step are
   cleared. No behavior change.
 

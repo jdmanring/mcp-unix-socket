@@ -210,6 +210,15 @@ class UDSWriteStream:
             if self._writer:
                 self._writer.close()
                 await self._writer.wait_closed()
+        except asyncio.CancelledError:
+            # wait_closed raises this when the surrounding task is being torn
+            # down, which is the ordinary case for a transport exiting: the
+            # client cancels its task group and every stream closes inside it.
+            # Suppressed only when our own cancellation is not pending, so a
+            # caller cancelling us is never swallowed. Same rule as
+            # UDSReadStream.aclose.
+            if asyncio.current_task() is not None and asyncio.current_task().cancelling() > 0:
+                raise
         except (OSError, RuntimeError) as e:
             logger.error(f"Error closing UDS write stream: {e}")
 
@@ -220,6 +229,9 @@ class UDSWriteStream:
                 await self._writer.drain()
                 self._writer.close()
                 await self._writer.wait_closed()
+        except asyncio.CancelledError:
+            if asyncio.current_task() is not None and asyncio.current_task().cancelling() > 0:
+                raise
         except (OSError, RuntimeError, ConnectionError):
             pass
 

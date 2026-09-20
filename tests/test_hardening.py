@@ -905,3 +905,134 @@ def test_the_connection_cap_survives_a_platform_without_resource(monkeypatch):
     monkeypatch.setattr(_serve, "resource", None)
     assert _serve.default_max_connections() == _serve.DEFAULT_MAX_CONNECTIONS
     assert _serve.DEFAULT_MAX_CONNECTIONS > 0
+
+
+async def test_the_client_transport_refuses_an_oversized_frame_without_losing_the_session(
+    tmp_path,
+):
+    """
+    `open_local_transport` applies one `max_message_bytes` to both ceilings,
+    and that coupling is the reason it exists as a function.
+
+    The two ceilings govern opposite directions and default differently: the
+    reader's is asyncio's 64 KiB on a raw connection, the writer's is this
+    package's 32 MiB. Composed by hand, a caller who raises one and not the
+    other sends a frame the server rejects, and the server ends the session
+    for it. Measured both ways: with the coupling the client refuses the
+    oversized frame itself with `ValueError` and the session survives, without
+    it the frame reaches the server and the next call fails with `MCPError:
+    Connection closed`.
+
+    Asserting survival, not the refusal. A test that stops at "an exception
+    was raised" passes in both worlds, which is exactly the fake pass here.
+    """
+    from mcp import Client
+
+    from mcp_unix_socket import open_local_transport, serve_loopback
+
+    endpoint = str(tmp_path / "transport")
+    limit = 100_000
+
+    async def handle_list_tools(_req, _params):
+        return types.ListToolsResult(
+            tools=[types.Tool(name="len", description="d",
+                              inputSchema={"type": "object",
+                                           "properties": {"b": {"type": "string"}}})]
+        )
+
+    async def handle_call_tool(_req, params):
+        # The reply is tiny on purpose, so the REQUEST is what must cross the
+        # writer's ceiling. A large reply would exercise the reader instead,
+        # which open_local_connection already handles on its own.
+        return types.CallToolResult(
+            content=[types.TextContent(type="text", text=str(len(params.arguments["b"])))]
+        )
+
+    server = Server("transport-coupling")
+    server.add_request_handler("tools/list", types.PaginatedRequestParams, handle_list_tools)
+    server.add_request_handler("tools/call", types.CallToolRequestParams, handle_call_tool)
+
+    task = asyncio.create_task(
+        serve_loopback(server, endpoint, max_message_bytes=limit, max_connections=4)
+    )
+    try:
+        for _ in range(100):
+            if os.path.exists(f"{endpoint}.token"):
+                break
+            await asyncio.sleep(0.05)
+        assert os.path.exists(f"{endpoint}.token"), "the loopback server never started"
+
+        async with Client(
+            open_local_transport(endpoint, max_message_bytes=limit, loopback=True)
+        ) as client:
+            # Over the limit: refused before a byte leaves the client.
+            with pytest.raises(ValueError):
+                await client.call_tool("len", {"b": "x" * (limit * 2)})
+
+            # The decisive assertion: the session is still usable.
+            result = await client.call_tool("len", {"b": "small"})
+            assert result.content[0].text == "5", result
+    finally:
+        # The task may already have finished: the client's disconnect ends the
+        # session, and the loopback server keeps serving. Cancelling a task
+        # that is already done is a no-op, so awaiting it must tolerate both
+        # the CancelledError a live task raises and a plain return from a
+        # finished one.
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+async def test_the_client_transport_reads_a_reply_larger_than_the_asyncio_default(tmp_path):
+    """
+    The reader half of the same coupling.
+
+    asyncio's stream default is 64 KiB, so a client left on it cannot read a
+    large reply from a server that was willing to send one, and the failure
+    appears on the client as a truncated or rejected read rather than anything
+    naming the limit. The transport passes its `max_message_bytes` to the
+    connection, so the reply crosses.
+
+    A payload above 64 KiB is required for this to mean anything: anything
+    smaller crosses under the default too, and the test would pass with the
+    limit never applied.
+    """
+    from mcp import Client
+
+    from mcp_unix_socket import open_local_transport, serve_loopback
+
+    endpoint = str(tmp_path / "bigreply")
+    payload = 200_000  # above the 64 KiB asyncio default, below the 32 MiB package default
+    assert payload > 64 * 1024
+
+    async def handle_list_tools(_req, _params):
+        return types.ListToolsResult(tools=[])
+
+    async def handle_call_tool(_req, _params):
+        return types.CallToolResult(
+            content=[types.TextContent(type="text", text="x" * payload)]
+        )
+
+    server = Server("transport-bigreply")
+    server.add_request_handler("tools/list", types.PaginatedRequestParams, handle_list_tools)
+    server.add_request_handler("tools/call", types.CallToolRequestParams, handle_call_tool)
+
+    task = asyncio.create_task(serve_loopback(server, endpoint, max_connections=4))
+    try:
+        for _ in range(100):
+            if os.path.exists(f"{endpoint}.token"):
+                break
+            await asyncio.sleep(0.05)
+        assert os.path.exists(f"{endpoint}.token"), "the loopback server never started"
+
+        async with Client(open_local_transport(endpoint, loopback=True)) as client:
+            result = await client.call_tool("ignored", {})
+            assert len(result.content[0].text) == payload
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass

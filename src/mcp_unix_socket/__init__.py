@@ -19,6 +19,7 @@ from importlib.metadata import version as _pkg_version
 from ._local import (
     IS_WINDOWS,
     open_local_connection,
+    open_local_transport,
     serve_local,
     serve_loopback,
 )
@@ -45,6 +46,7 @@ __all__ = [
     "UDSWriteStream",
     "default_max_connections",
     "open_local_connection",
+    "open_local_transport",
     "peer_uid",
     "serve_local",
     "serve_loopback",
