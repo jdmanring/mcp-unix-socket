@@ -685,3 +685,49 @@ def test_the_peer_uid_does_not_assume_the_linux_struct_layout(monkeypatch):
     assert hasattr(socket_mod, "SO_PEERCRED"), "this host has no SO_PEERCRED to shadow"
 
     assert _peercred.peer_uid(socket_mod.socket()) == 4242
+
+
+@pytest.mark.asyncio
+async def test_the_cleanup_socket_guard_asks_the_loop_not_the_helper():
+    """
+    `asyncio.start_unix_server` forwards unknown keyword arguments to the
+    loop's `create_unix_server`, and it is the loop that names
+    `cleanup_socket`. The module-level helper does not always name it: on
+    Linux 3.13.14 and OpenBSD 3.13.14 it does not, while the loop does. A
+    guard testing the helper's signature therefore concludes the feature is
+    absent and never passes `cleanup_socket=False`, so the loop defaults to
+    True and unlinks an inherited socket's path, which belongs to the service
+    manager that bound it. Measured both ways on Linux 3.13.14: with the old
+    guard the inherited path is gone after cancellation, with this one it
+    survives.
+
+    On 3.12 the parameter exists nowhere, the guard passes nothing, and the
+    package's own unlink is what removes the file, so this asserts the
+    resolved signature rather than the outcome.
+    """
+    import asyncio
+    import inspect
+
+    loop_accepts_it = "cleanup_socket" in inspect.signature(
+        asyncio.get_running_loop().create_unix_server
+    ).parameters
+    if not loop_accepts_it:
+        pytest.skip("this Python's loop has no cleanup_socket parameter")
+
+    # The loop names it, so the package must be asking the loop. Asking the
+    # module-level helper instead finds nothing on this Python and silently
+    # leaves the default (True) in place.
+    assert "cleanup_socket" not in inspect.signature(
+        asyncio.start_unix_server
+    ).parameters, (
+        "this Python now names cleanup_socket on the helper too, so the "
+        "reason for asking the loop has changed and this test should be "
+        "re-derived rather than kept"
+    )
+
+    source = Path(__file__).resolve().parent.parent / "src" / "mcp_unix_socket" / "_serve.py"
+    text = source.read_text(encoding="utf-8")
+    assert "asyncio.get_running_loop().create_unix_server" in text, (
+        "the cleanup_socket guard no longer asks the loop, so on this Python "
+        "an inherited socket's path will be unlinked on shutdown"
+    )

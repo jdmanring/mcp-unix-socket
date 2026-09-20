@@ -238,8 +238,18 @@ async def serve_unix(
             )
         # 3.13's cleanup_socket defaults on and unlinks the path of a passed
         # sock as well, which would delete a file the service manager owns.
+        #
+        # The parameter is asked of the loop, not of asyncio.start_unix_server.
+        # On OpenBSD's 3.13.14 the module-level helper takes **kwds and does
+        # not name it, so testing that helper's signature found nothing, the
+        # parameter was never passed, and the loop defaulted to True and
+        # unlinked the manager's file; measured on OpenBSD 7.9, where the path
+        # was present while serving and gone after cancellation. The loop is
+        # what accepts it either way.
         keep = {}
-        if "cleanup_socket" in inspect.signature(asyncio.start_unix_server).parameters:
+        if "cleanup_socket" in inspect.signature(
+            asyncio.get_running_loop().create_unix_server
+        ).parameters:
             keep["cleanup_socket"] = False
         instance = await asyncio.start_unix_server(
             handle_connection, sock=sock, limit=max_message_bytes, **keep
@@ -256,9 +266,12 @@ async def serve_unix(
 
         # cleanup_socket arrived in 3.13 and this package supports 3.12, so the
         # unlink below stays either way; passing it where available means the
-        # file also goes when the server is closed by some other path.
+        # file also goes when the server is closed by some other path. Asked of
+        # the loop for the reason above.
         extra = {}
-        if "cleanup_socket" in inspect.signature(asyncio.start_unix_server).parameters:
+        if "cleanup_socket" in inspect.signature(
+            asyncio.get_running_loop().create_unix_server
+        ).parameters:
             extra["cleanup_socket"] = True
         # umask before bind so the socket file does not appear with permissive
         # permissions in the window between create and chmod. Restored on every
