@@ -13,8 +13,9 @@ jobs:
     if: ${{ !github.event.repository.private }}
     # Platform behaviour is the point of this matrix, not coverage theatre.
     # Linux answers the peer credential through SO_PEERCRED and macOS through
-    # getpeereid, so macOS is the only leg that runs that code. Windows has no
-    # AF_UNIX at all and runs the loopback transport instead.
+    # getpeereid, so macOS is the only CI leg that reaches that code; FreeBSD
+    # and OpenBSD exercise it outside CI, per the matrix in README.md. Windows
+    # has no AF_UNIX at all and runs the loopback transport instead.
     strategy:
       fail-fast: false
       matrix:
