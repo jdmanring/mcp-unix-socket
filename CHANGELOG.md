@@ -24,6 +24,17 @@
   in 1.8.0 and every earlier release failed at import.
 - CI runs the wheel install smoke step under bash, since PowerShell does
   not expand `dist/*.whl` and the Windows legs failed on the literal.
+- `serve_unix`, `serve_unix_forever` and `serve_local` no longer take
+  `server_name` or `server_version`. They were reported to legacy clients
+  during `initialize` and silently discarded for modern (2026-07-28) ones,
+  which read `serverInfo` from the `Server`'s own constructor fields, so one
+  server answered two different identities depending on the client's era. The
+  `Server` is now the single source, via `create_initialization_options()`.
+  Set the name and version on the `Server`; remove them from transport calls.
+- `serve_local` on Windows now refuses any Unix-only argument, not only
+  `auth_token` and `require_same_uid`. Those two were named individually, so
+  a later addition to the Unix signature would have been dropped silently on
+  the loopback path instead of refused.
 - The ruff findings that failed the first run of the CI lint step are
   cleared. No behavior change.
 

@@ -586,3 +586,66 @@ async def test_cancelling_the_loopback_server_cancels_its_open_sessions(tmp_path
         "a session task outlived the listener and the token file it authenticated against"
     )
     writer.close()
+
+
+async def test_loopback_serves_one_identity_on_both_protocol_eras(tmp_path):
+    """
+    The loopback transport must report the Server's identity on both eras.
+
+    `serve_unix` and `serve_loopback` each hand-built `InitializationOptions`,
+    so both carried a copy of the identity that only the legacy handshake
+    reads. A fix applied to one transport would have left the other answering
+    two different names, which is exactly the shape of the earlier defect in
+    this file: the Unix path was right and the loopback path was not, and
+    Windows runs only the loopback one. This asserts agreement directly, so it
+    fails for either transport drifting.
+    """
+    from mcp_unix_socket import serve_loopback
+
+    endpoint = str(tmp_path / "identity")
+    server = Server("loopback-identity", version="2.3.4")
+
+    async def handle_list_tools(_req, _params):
+        return types.ListToolsResult(tools=[])
+
+    server.add_request_handler("tools/list", types.PaginatedRequestParams, handle_list_tools)
+
+    task = asyncio.create_task(serve_loopback(server, endpoint))
+    try:
+        for _ in range(100):
+            if os.path.exists(f"{endpoint}.port") and os.path.exists(f"{endpoint}.token"):
+                break
+            await asyncio.sleep(0.05)
+        assert os.path.exists(f"{endpoint}.port"), "the loopback server never wrote its port"
+
+        async def ask(payload):
+            # loopback=True because POSIX would otherwise aim at a Unix socket
+            # that this endpoint does not have. The transport is chosen
+            # explicitly here; production picks it with IS_WINDOWS.
+            reader, writer = await open_local_connection(endpoint, loopback=True)
+            writer.write((json.dumps(payload) + "\n").encode())
+            await writer.drain()
+            line = await asyncio.wait_for(reader.readline(), timeout=10)
+            writer.close()
+            await writer.wait_closed()
+            return json.loads(line)
+
+        legacy = (await ask({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                       "clientInfo": {"name": "probe", "version": "1"}},
+        }))["result"]["serverInfo"]
+        modern = (await ask({
+            "jsonrpc": "2.0", "id": 2, "method": "server/discover",
+            "params": {"_meta": {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientCapabilities": {},
+            }},
+        }))["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert legacy["name"] == modern["name"] == "loopback-identity", (legacy, modern)
+    assert legacy["version"] == modern["version"] == "2.3.4", (legacy, modern)

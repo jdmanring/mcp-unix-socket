@@ -67,7 +67,7 @@ async def handle_list_tools(_req, _params):
 
 server.add_request_handler("tools/list", types.PaginatedRequestParams, handle_list_tools)
 
-serve_unix_forever(server, "/run/user/1000/my-server.sock", server_name="my-server")
+serve_unix_forever(server, "/run/user/1000/my-server.sock")
 ```
 
 `serve_unix` is the async form, for when you already have a running loop.
@@ -83,8 +83,6 @@ so a stale socket cannot outlive a login and no other user can traverse it.
 | `server` | required | An `mcp.server.Server` with its handlers already registered. |
 | `socket_path` | required | Where to bind. An existing file at the path is replaced if nothing is listening on it. |
 | `sock` | `None` | A listening `AF_UNIX` socket to serve on instead of binding `socket_path`. See Socket activation. |
-| `server_name` | `"mcp-unix-socket"` | Reported to the client in `serverInfo.name` during initialize. |
-| `server_version` | `"0.1.0"` | Reported in `serverInfo.version`. Set it to your server's version, not this package's. |
 | `require_same_uid` | `True` | Close a connection whose peer uid differs from this process's, or whose uid cannot be determined. See Security. |
 | `auth_token` | `None` | Require a shared secret as the connection's first line, in addition to the uid check. |
 | `max_message_bytes` | 32 MiB | Largest single JSON-RPC message, in either direction. |
@@ -240,11 +238,11 @@ the test reads the ACL itself.
 
 ## SDK compatibility
 
-Built and tested against `mcp` 2.2.0. The transport calls only `Server.run`,
-`Server.get_capabilities` and `InitializationOptions`, all of which are stable
-across the 1.x and 2.x SDKs.
+Built and tested against `mcp` 2.2.0. The transport calls only `Server.run`
+and `Server.create_initialization_options`, both stable across the 1.x and 2.x
+SDKs.
 
-Three 1.x idioms do not survive into 2.x, and are fixed here. They are worth
+Four 1.x idioms do not survive into 2.x, and are fixed here. They are worth
 knowing if you port a transport of your own:
 
 - `JSONRPCMessage` is a union alias in 2.x rather than a model, so
@@ -254,6 +252,15 @@ knowing if you port a transport of your own:
 - The 2.x server runner closes the streams itself, so both streams must
   implement `aclose()`. A 1.x stream that only had context-manager exits
   raises `AttributeError` partway through the session.
+- **The server's identity belongs to the `Server`, not to the transport.**
+  A 1.x-style `initialization_options=InitializationOptions(server_name=...,
+  server_version=...)` is read only by the legacy `initialize` handshake. The
+  2026-07-28 era stamps `serverInfo` from the `Server`'s own constructor
+  fields (`Server(name, version=...)`), and never consults those options. A
+  transport that passes identity separately therefore serves two different
+  identities: the arguments it was given to legacy clients, and the Server's
+  own to modern ones. This package has no such arguments, and calls
+  `create_initialization_options()` so both eras read one source.
 
 Tool registration changed too, though that is a server concern rather than a
 transport one: the `@server.list_tools()` decorators are gone, replaced by
@@ -336,7 +343,7 @@ from mcp_unix_socket import serve_unix_forever
 # python server.py`, fd 0.
 fd = 3 if os.environ.get("LISTEN_FDS") else 0
 sock = socket.socket(fileno=fd)
-serve_unix_forever(server, sock=sock, server_name="my-server")
+serve_unix_forever(server, sock=sock)
 ```
 
 With `sock`, none of the stale-socket check, the `chmod` or the unlink at
