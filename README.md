@@ -320,8 +320,8 @@ because the parts that differ are the parts a Linux run cannot reach.
 | --- | --- | --- |
 | Linux | 6.18 / 7.2, CPython 3.13 | `SO_PEERCRED` |
 | macOS | 26.5.2, x86_64, CPython 3.12, re-run 2026-09-20 at `7c2f604` | `getpeereid(2)` through ctypes, the full suite (31 passed, 4 skipped) |
-| FreeBSD | 15.1-RELEASE-p1, amd64, CPython 3.12, 2026-09-20 at `7c2f604` | `getpeereid(2)` returning the right uid, `sun_path` at the boundary (a 103-byte path binds, 104 raises), the full suite (31 passed, 4 skipped) |
-| OpenBSD | 7.9, amd64, CPython 3.13, 2026-09-20 at `7c2f604` | `getpeereid(2)`; and the defect it fixes, `SO_PEERCRED` laid out as OpenBSD's `struct sockpeercred`, which returned the gid as the uid and refused a uid 2 / gid 5 account its own connection |
+| FreeBSD | 15.1-RELEASE-p1, amd64, CPython 3.12, re-run 2026-09-20 at `e4857bf` | `getpeereid(2)` returning the right uid, `sun_path` at the boundary (a 103-byte path binds, 104 raises), the full suite (31 passed, 4 skipped) |
+| OpenBSD | 7.9, amd64, CPython 3.13, re-run 2026-09-20 at `e4857bf` | `getpeereid(2)`; two defects only this platform showed. `SO_PEERCRED` is laid out as OpenBSD's `struct sockpeercred`, so reading it the Linux way returned the gid as the uid and refused a uid 2 / gid 5 account its own connection. And `asyncio.start_unix_server` here does not name `cleanup_socket` while the loop does, so the guard that tested the helper left the default on and unlinked an inherited socket's path. Full suite 34 passed, 3 skipped |
 | Windows | 11 build 26100, CPython 3.12, re-run 2026-09-20 at `7c2f604` | loopback token handshake, `icacls` ACL, `serve_local` refusing the Unix-only arguments before any file is written, the loopback listener canceling its open sessions on shutdown, both protocol eras reporting one `serverInfo` on the loopback endpoint (9 passed, 26 skipped) |
 
 The macOS run is the one that mattered most. `getpeereid` is reached through

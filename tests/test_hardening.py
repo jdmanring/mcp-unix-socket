@@ -680,10 +680,13 @@ def test_the_peer_uid_does_not_assume_the_linux_struct_layout(monkeypatch):
 
     monkeypatch.setattr(_peercred, "_GETPEEREID", fake_getpeereid)
     monkeypatch.setattr(_peercred, "_linux_peer_uid", explode)
-    # The option exists here, which is exactly the OpenBSD case: its presence
-    # must not be what selects the branch.
-    assert hasattr(socket_mod, "SO_PEERCRED"), "this host has no SO_PEERCRED to shadow"
 
+    # No assertion that SO_PEERCRED exists here. Linux and OpenBSD have it and
+    # FreeBSD does not, and the point is that getpeereid wins wherever it
+    # resolves regardless: on FreeBSD that is the only branch available, on
+    # OpenBSD and Linux it must beat the option that also exists. Asserting
+    # the option's presence made this test fail on FreeBSD for a reason that
+    # has nothing to do with the defect.
     assert _peercred.peer_uid(socket_mod.socket()) == 4242
 
 

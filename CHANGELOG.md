@@ -35,6 +35,12 @@
   `auth_token` and `require_same_uid`. Those two were named individually, so
   a later addition to the Unix signature would have been dropped silently on
   the loopback path instead of refused.
+- `cleanup_socket` is asked of the event loop rather than of
+  `asyncio.start_unix_server`, which does not always name it. Where it is
+  unnamed the parameter was never passed, the loop default of True applied,
+  and the path of a socket handed over with `sock=` was unlinked at shutdown,
+  though that file belongs to the systemd or s6 manager that bound it.
+  Measured on Linux 3.13.14 and OpenBSD 7.9.
 - The peer uid is read through `getpeereid(2)` wherever it resolves, and
   through `SO_PEERCRED` only on Linux. The branch was chosen by whether the
   option existed, then unpacked Linux's `struct ucred`, which OpenBSD defines
