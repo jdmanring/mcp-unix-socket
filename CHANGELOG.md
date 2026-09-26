@@ -26,6 +26,18 @@
   reports what it shipped with, and it is `"0.0.0"` when the package is not
   installed rather than raising. It is now in the README's constants table.
 
+- The numbers the README prints are held to the code by a test.
+  `tests/test_public_surface_is_documented.py` reads the frame ceiling, the
+  connection formula with its three constants, and the path limit from the
+  package and asserts each against the README line that documents it, so a
+  constant changed without its prose fails the suite rather than a reader's
+  deployment. Each assertion is scoped to the documenting line: `1024` also
+  appears in a systemd example and `32 MiB` in two other rows, and a bare
+  membership check passes on the wrong occurrence. A second test asserts the
+  module namespace equals `__all__`, which is what found the leaked exception
+  above. The throughput figures and the tag distance are left out on purpose,
+  one being a spread from one machine and the other growing with every commit.
+
 - Documentation claims the tree had outgrown are corrected. The Install
   section's tag distance, the collected test count in the local notes, the
   coverage figures and the line they named as never executed, and the
