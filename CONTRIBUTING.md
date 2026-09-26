@@ -8,8 +8,12 @@ uv run ruff check .
 uv run pytest -q
 ```
 
-CI fails on any ruff finding, so run it before pushing. On Linux every test passes and exactly one skips, the Windows-only
-`icacls` path; a second skip is a missing dependency, not a platform. A change that adds or modifies platform-specific code should
+CI fails on any ruff finding, so run it before pushing. Counted on Linux, 3.13 skips
+one test and 3.12 skips two, and both are platform-shaped rather than a missing
+dependency: the Windows-only `icacls` path on either version, plus the
+`cleanup_socket` guard on 3.12, whose event loop does not name that parameter. A
+skip beyond those is a real gap, so read the reason line before assuming a platform.
+A change that adds or modifies platform-specific code should
 also be exercised on the relevant guest from the verification fleet
 (`the Windows guest`, `the macOS guest`, `the FreeBSD guest`, `the OpenBSD guest`); see the maintainer's local notes for the
 per-guest caveats.
