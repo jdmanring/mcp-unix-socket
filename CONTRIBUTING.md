@@ -16,6 +16,13 @@ one test and 3.12 skips two, and both are platform-shaped rather than a missing
 dependency: the Windows-only `icacls` path on either version, plus the
 `cleanup_socket` guard on 3.12, whose event loop does not name that parameter. A
 skip beyond those is a real gap, so read the reason line before assuming a platform.
+
+A test that adds a guard is not done until the guard's lines show as executed
+in `uv run --with pytest-cov pytest -q --cov=mcp_unix_socket --cov-report=term-missing`.
+Two listeners carry their own copy of several checks, and a test named for
+one has driven the other copy, or none, before. Then break the guard and
+confirm the test fails.
+
 A change that adds or modifies platform-specific code should
 also be exercised on the relevant guest from the verification fleet
 (`the Windows guest`, `the macOS guest`, `the FreeBSD guest`, `the OpenBSD guest`); see the maintainer's local notes for the
