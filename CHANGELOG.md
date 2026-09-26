@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Concurrency is measured, which no figure here did. `benchmarks/throughput.py
+  --concurrency N` runs N clients in parallel against one listener; twelve of
+  them, each calling a handler that sleeps 250 ms, finish in 0.260 s against
+  3.000 s if the transport serialized them. Sessions therefore run concurrently
+  and nothing queues between them, which matters to a consumer holding a
+  single-writer resource: several clients share one process but not one
+  writer's turn, so mutual exclusion has to live above the transport or in the
+  store. The probe's first version reported a fake pass, reading the server's
+  `-32602` rejection of an unhandshaken request as fast concurrency; every
+  reply is now asserted to be a result, and removing the handshake fails the
+  check with the server's own message. `asyncio.run(main())` also sat at module
+  scope, so merely importing the script ran the benchmark.
+
 - The module namespace holds exactly what `__all__` promises.
   `PackageNotFoundError` was imported at module scope for the version lookup
   and stayed bound, so `mcp_unix_socket.PackageNotFoundError` resolved while
@@ -14,12 +27,17 @@
   installed rather than raising. It is now in the README's constants table.
 
 - Documentation claims the tree had outgrown are corrected. The Install
-  section's tag distance (34 commits and 11 in `src/` when measured, 43 and
-  14 now), the collected test count in the local notes, the coverage figures and
-  the line they named as never executed, and the `UDSReadStream` entry's
-  silence about `receive()`. Socket activation now says that
-  `max_connections` stays the transport's, since a manager's backlog bounds a
-  different thing.
+  section's tag distance, the collected test count in the local notes, the
+  coverage figures and the line they named as never executed, and the
+  `UDSReadStream` entry's silence about `receive()`. Socket activation now
+  says that `max_connections` stays the transport's, since a manager's backlog
+  bounds a different thing.
+
+  The tag distance was written with a number twice and was wrong both times,
+  which is why the README now states no number at all and gives
+  `git rev-list --count v0.1.0..main` instead: the distance grows with every
+  commit while the tag's content does not, so any figure printed there is
+  stale by the next commit, including this one.
 
   The test count is dropped rather than corrected. It had been fixed three
   times, and the README stopped carrying it in `3c9a40a` for the same reason:
