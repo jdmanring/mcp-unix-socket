@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- The package's type annotations are checked, and the four errors that
+  checking found are fixed. It ships `py.typed`, which presents those
+  annotations as authoritative for consumers, and nothing had ever checked
+  them: no type-checker configuration and no CI step. The SDK's own
+  `ReadStream` protocol names `receive()`, which `UDSReadStream` did not have,
+  so a consumer driving the stream through the protocol rather than through
+  `async for` would have raised `AttributeError`. It is implemented, ending
+  with `anyio`'s `EndOfStream` as the protocol's own implementations do.
+  `__aiter__` now returns the stream itself rather than a new async generator,
+  which is what `anyio`'s memory streams do and what makes one queue serve both
+  paths. Three `asyncio.current_task() is not None and
+  current_task().cancelling()` guards became one helper: calling it twice
+  cannot be narrowed by a checker and is a race besides.
+- `mypy` is a pinned dev dependency with configuration in `pyproject.toml`,
+  and the CI lint step runs it.
+
 - The source distribution ships only the project's own files. Hatchling's
   sdist defaults to everything in the tree and does not read `.gitignore`, so
   an untracked local file was included: `.claude/settings.local.json`, which

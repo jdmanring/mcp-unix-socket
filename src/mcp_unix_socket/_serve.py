@@ -9,6 +9,7 @@ import socket
 import stat
 import sys
 import traceback
+from typing import Any
 
 try:  # POSIX only; there is no descriptor limit to read on Windows.
     import resource
@@ -317,7 +318,14 @@ async def serve_unix(
         # unlinked the manager's file; measured on OpenBSD 7.9, where the path
         # was present while serving and gone after cancellation. The loop is
         # what accepts it either way.
-        keep = {}
+        # The keyword is passed through a dict because the loop is what decides
+        # whether it exists: `asyncio.start_unix_server` re-exports whatever
+        # `create_unix_server` accepts, and on 3.12 that is not the same
+        # parameter list. `Any` because the unpack is checked against the
+        # helper's own signature, which does not name the keyword, so any
+        # narrower annotation is a claim the checker then holds against the
+        # wrong function.
+        keep: dict[str, Any] = {}
         if "cleanup_socket" in inspect.signature(
             asyncio.get_running_loop().create_unix_server
         ).parameters:

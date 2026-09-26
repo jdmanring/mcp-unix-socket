@@ -5,10 +5,13 @@
 ```sh
 uv sync --all-extras --dev
 uv run ruff check .
+uv run mypy
 uv run pytest -q
 ```
 
-CI fails on any ruff finding, so run it before pushing. Counted on Linux, 3.13 skips
+CI fails on any ruff finding or mypy error, so run both before pushing. mypy
+matters here because the package ships `py.typed`: those annotations are a
+contract with consumers, not an internal note. Counted on Linux, 3.13 skips
 one test and 3.12 skips two, and both are platform-shaped rather than a missing
 dependency: the Windows-only `icacls` path on either version, plus the
 `cleanup_socket` guard on 3.12, whose event loop does not name that parameter. A

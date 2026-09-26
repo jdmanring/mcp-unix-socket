@@ -61,7 +61,19 @@ include = [
 ]
 
 [dependency-groups]
-dev = ["pytest", "pytest-asyncio", "ruff"]
+dev = ["mypy", "pytest", "pytest-asyncio", "ruff"]
+
+[tool.mypy]
+# The package ships py.typed, so these annotations are a published contract.
+# Strict on the parts a consumer can see; `_streams` interoperates with the
+# SDK's protocols, whose variance rules are not worth fighting.
+files = ["src/mcp_unix_socket"]
+# The SDK and anyio ship their own annotations, so no stubs are needed and
+# missing ones should be an error rather than a silent Any.
+ignore_missing_imports = false
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

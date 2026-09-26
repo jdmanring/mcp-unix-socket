@@ -3,7 +3,6 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncGenerator, AsyncIterator
 from types import TracebackType
 from typing import Self
 
@@ -22,6 +21,20 @@ _MESSAGE_ADAPTER: TypeAdapter = TypeAdapter(JSONRPCMessage)
 logger = logging.getLogger("mcp_unix_socket")
 
 __all__ = ["UDSReadStream", "UDSWriteStream"]
+
+
+def _our_cancellation_is_pending() -> bool:
+    """
+    Whether the task running this code is itself being cancelled.
+
+    Read once into a local rather than as `current_task() is not None and
+    current_task().cancelling()`, which calls it twice: the type checker cannot
+    narrow the first call to the second, and between them the task can end, so
+    the guard is also a race. There is no running task to ask about outside a
+    task, which is what the `None` case covers.
+    """
+    task = asyncio.current_task()
+    return task is not None and task.cancelling() > 0
 
 
 class UDSReadStream:
@@ -174,28 +187,52 @@ class UDSReadStream:
         try:
             await task
         except asyncio.CancelledError:
-            if asyncio.current_task() is not None and asyncio.current_task().cancelling() > 0:
+            if _our_cancellation_is_pending():
                 raise
         except (OSError, RuntimeError) as error:
             logger.debug("read loop ended with %s", error)
 
-    def __aiter__(self) -> AsyncIterator[SessionMessage]:
-        """Returns an async generator that yields messages from the queue."""
+    def __aiter__(self) -> "UDSReadStream":
+        """
+        Return self, so the stream is its own async iterator.
 
-        async def _gen() -> AsyncGenerator[SessionMessage, None]:
-            while True:
-                item = await self._queue.get()
-                if item is None:
-                    break
-                yield item
-
-        return _gen()
+        This matches the protocol the SDK declares, `def __aiter__(self) ->
+        ReadStream[T_co]`, and the way `anyio`'s own memory streams implement
+        it. It was an async generator before, which consumed the queue a second
+        time and could not satisfy the protocol's return type.
+        """
+        return self
 
     async def __anext__(self) -> SessionMessage:
         """Implementation for compatibility with older async iterator patterns."""
         item = await self._queue.get()
         if item is None:
             raise StopAsyncIteration
+        return item
+
+    async def receive(self) -> SessionMessage | Exception:
+        """
+        Next item, or raise at end of stream.
+
+        The SDK's `ReadStream` protocol names this method, and the server
+        runner does not use it today: it consumes the stream with
+        `async for`, which reaches `__anext__`. It is implemented anyway
+        because the protocol is a published contract, this package ships
+        `py.typed` and therefore presents its annotations as authoritative,
+        and a consumer that drives the stream through `receive()` is written
+        against the protocol rather than against this class.
+
+        `StopAsyncIteration` is not raised here: the protocol's own
+        implementations (`anyio`'s memory streams) end with `EndOfStream`, and
+        a caller looping on `receive()` would not catch an iteration protocol
+        exception. `anyio` is a transitive dependency through `mcp`, so its
+        exception type is reused rather than a new one invented.
+        """
+        from anyio import EndOfStream
+
+        item = await self._queue.get()
+        if item is None:
+            raise EndOfStream
         return item
 
 
@@ -238,7 +275,7 @@ class UDSWriteStream:
             # Suppressed only when our own cancellation is not pending, so a
             # caller cancelling us is never swallowed. Same rule as
             # UDSReadStream.aclose.
-            if asyncio.current_task() is not None and asyncio.current_task().cancelling() > 0:
+            if _our_cancellation_is_pending():
                 raise
         except (OSError, RuntimeError) as e:
             logger.error(f"Error closing UDS write stream: {e}")
@@ -251,7 +288,7 @@ class UDSWriteStream:
                 self._writer.close()
                 await self._writer.wait_closed()
         except asyncio.CancelledError:
-            if asyncio.current_task() is not None and asyncio.current_task().cancelling() > 0:
+            if _our_cancellation_is_pending():
                 raise
         except (OSError, RuntimeError, ConnectionError):
             pass
@@ -268,19 +305,16 @@ class UDSWriteStream:
         one of the two will see the other propagate.
         """
         try:
-            # Robust payload extraction to avoid AttributeError
-            if hasattr(message, "message"):
-                payload_obj = message.message
-            elif isinstance(message, dict) and "message" in message:
-                payload_obj = message["message"]
-            else:
-                payload_obj = message
-
-            # Use .model_dump_json() if it's a Pydantic model, otherwise fallback to json.dumps
-            if hasattr(payload_obj, "model_dump_json"):
-                serialized = payload_obj.model_dump_json()
-            else:
-                serialized = json.dumps(payload_obj)
+            # `SessionMessage.message` is the dataclass's only required field
+            # and is typed `JSONRPCMessage`, all four members of which are
+            # pydantic models carrying `model_dump_json`. The three-way
+            # extraction this replaced (`hasattr`, then a dict branch, then a
+            # fallback) guarded shapes the annotation forbids: every SDK call
+            # site passes a `SessionMessage`, so the branches were unreachable
+            # and they only widened the type until the checker rejected the
+            # serializer call. Measured: `jsonrpc_dispatcher.py:778` and
+            # `streamable_http.py:458` are the only two, and both pass one.
+            serialized = message.message.model_dump_json()
 
             payload = (serialized + "\n").encode("utf-8")
 

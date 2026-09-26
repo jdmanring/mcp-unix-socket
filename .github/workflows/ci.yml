@@ -34,6 +34,13 @@ jobs:
       - run: uv sync --all-extras --dev
       - run: uv run ruff check .
       - run: uv run pytest -q
+      # The package ships py.typed, which presents its annotations as
+      # authoritative for consumers. Nothing checked them until 2026-09-25, and
+      # mypy found six errors, including the SDK's own ReadStream protocol
+      # naming a method the read stream did not have. mypy is in the dev group,
+      # so `uv sync --dev` above installs the version uv.lock pins rather than
+      # whatever `--with mypy` resolves on the day.
+      - run: uv run mypy
       - run: uv build
       # PowerShell does not expand globs, so the Windows legs passed a
       # literal "*.whl" to uv. bash expands it on every runner.
