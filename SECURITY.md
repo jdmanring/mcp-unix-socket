@@ -28,7 +28,7 @@ connect. It recovered once they were released. At the cap a new connection is
 closed rather than queued, so an open session is never disturbed.
 
 On Windows, which has no `AF_UNIX`, the package falls back to a loopback
-listener guarded by a 32-byte secret in a token file beside the endpoint. The
+listener guarded by a 256-bit secret in a token file beside the endpoint. The
 token file's ACL is restricted to the current user via `icacls`. The loopback
 listener is weaker than the Unix socket: any local process able to read the
 token file can connect, so the transport is preferable wherever it exists.

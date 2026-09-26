@@ -302,7 +302,7 @@ because an open question is not license to delete another process's socket.
 Windows has no Unix domain sockets and none of the credential machinery that
 makes them safe. `serve_local` uses the Unix socket wherever it exists and
 falls back on Windows to a listener on an ephemeral loopback port, guarded by
-a 32-byte secret written to `<endpoint>.token` with an ACL restricting it to
+a 256-bit secret written to `<endpoint>.token` with an ACL restricting it to
 the current user. A client proves it can read that file by sending the token
 as its first line.
 
@@ -366,6 +366,15 @@ knowing if you port a transport of your own:
   identities: the arguments it was given to legacy clients, and the Server's
   own to modern ones. This package has no such arguments, and calls
   `create_initialization_options()` so both eras read one source.
+
+  **The version is easy to lose in this move, because the SDK defaults it to
+  the empty string.** `Server(name)` is a valid constructor whose `version` is
+  `''`, so a caller porting away from the removed transport arguments will
+  find that removing them makes the server start and report a blank version to
+  modern-era clients, with nothing raised to say so. Pass it explicitly:
+  `Server(name, version="1.2.3")`. On stdio the same process still reports the
+  `InitializationOptions` version to legacy clients, so the two eras disagree
+  again, in a new place, until the `Server` itself carries it.
 
 Tool registration changed too, though that is a server concern rather than a
 transport one: the `@server.list_tools()` decorators are gone, replaced by

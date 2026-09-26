@@ -48,6 +48,10 @@
   server answered two different identities depending on the client's era. The
   `Server` is now the single source, via `create_initialization_options()`.
   Set the name and version on the `Server`; remove them from transport calls.
+  Note that the SDK defaults `Server.version` to the empty string, so dropping
+  the transport arguments without passing `version=` to the `Server` starts
+  serving and reports a blank version to modern-era clients, raising nothing.
+  A consumer hit exactly this while porting.
 - `serve_local` on Windows now refuses any Unix-only argument, not only
   `auth_token` and `require_same_uid`. Those two were named individually, so
   a later addition to the Unix signature would have been dropped silently on
