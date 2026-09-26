@@ -412,17 +412,22 @@ were needed to make it run against `mcp` 2.x.
 The tests, run over a real socket rather than a mock: an initialize and
 `tools/list` round trip, the 0600 mode, recovery from a stale socket file left
 by a previous process, refusal to take over a socket another process is still
-serving, a connection from another uid refused before a byte is read, a
-connection whose uid cannot be determined refused for the same reason, a
-malformed frame not ending the session, a message larger than the
-asyncio default crossing in both directions, the token handshake on the
+serving, that liveness is decided by file type rather than by the errno of a
+failed connect, an overlong socket path refused before binding with both
+numbers in the message, a connection from another uid refused before a byte is
+read, a connection whose uid cannot be determined refused for the same reason,
+a malformed frame not ending the session, a message larger than the
+asyncio default crossing in both directions, that a read over the limit logs
+the limit and the direction, the token handshake on the
 loopback transport and its file permissions, two clients served concurrently,
 that the package never calls `logging.basicConfig`, that canceling the
 serve task settles within a second while a client is still connected, with the
 socket file unlinked, that a listening socket inherited from a service manager
-is served and its path left alone, that an abstract-namespace name is refused,
-that the Linux peer uid is read unsigned, that blank lines on the wire are not
-counted as malformed frames, that a reply over the size limit costs one
+is served and its path left alone, that the `cleanup_socket` guard asks the
+event loop rather than the module helper, that `serve_unix` refuses both or
+neither of `socket_path` and `sock`, that an abstract-namespace name is
+refused, that the Linux peer uid is read unsigned, that blank lines on the wire
+are not counted as malformed frames, that a reply over the size limit costs one
 call rather than the session, that both a Unix socket and a loopback endpoint
 report the same `serverInfo` on the legacy and the modern protocol era, that a
 connection over the cap is refused while open sessions keep working, that a cap
@@ -431,6 +436,11 @@ stream returns even with a full queue, that `receive()` drains the same queue
 as iteration and ends it the way the protocol does, and that an SDK
 `Client` driving this package's own transport completes a large round trip in
 both directions. The Unix-specific ones skip on Windows.
+
+That is a summary of what the suite covers rather than an inventory of it, and
+it is worth reading as one: it names the behaviors a reader would otherwise
+have to infer, not every test. The suite is the authority, and a behavior
+added without a line here is a documentation gap rather than a test gap.
 
 The CI workflow runs the suite on Linux, macOS and Windows across CPython 3.12
 and 3.13. While the repository is private the job is skipped, since Actions
