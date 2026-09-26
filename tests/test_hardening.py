@@ -124,7 +124,9 @@ async def test_the_client_helper_defaults_to_the_servers_limit(tmp_path):
         writer.close()
 
         bare_reader, bare_writer = await asyncio.open_unix_connection(path)
-        assert bare_reader._limit == 64 * 1024, "asyncio's default moved; the helper's point changes"
+        assert bare_reader._limit == 64 * 1024, (
+            "asyncio's default moved; the helper's point changes"
+        )
         bare_writer.close()
     finally:
         task.cancel()
@@ -801,7 +803,7 @@ async def test_the_connection_count_is_capped_and_existing_sessions_survive(tmp_
         later = json.loads(await asyncio.wait_for(reader.readline(), timeout=10))
         assert later["id"] == 2 and "result" in later, later
 
-        for _, r, w in held:
+        for _, _r, w in held:
             w.close()
         writer.close()
         await writer.wait_closed()
@@ -1093,3 +1095,88 @@ async def test_a_read_limit_failure_names_the_limit_and_the_direction(caplog):
     assert str(limit) in message, message
     assert "peer sent" in message, message
     assert "ceiling" in message, message
+
+
+async def test_receive_drains_the_same_queue_as_iteration():
+    """
+    `receive()` is the method the SDK's `ReadStream` protocol names, and the
+    stream did not have it.
+
+    The server runner consumes by `async for`, which reaches `__anext__`, so
+    the path this package itself takes never called a missing method and every
+    test passed. What that hid is a consumer driving the stream through the
+    protocol rather than through the runner: mypy found it only once the
+    package's annotations were checked, which is why the check now runs in CI.
+
+    Both routes read one queue, so a frame delivered to either is not lost or
+    delivered twice. Asserting on the payload rather than on "it returned",
+    which would pass for a method handing back the wrong item.
+    """
+    from mcp_unix_socket import UDSReadStream
+
+    frames = [b'{"jsonrpc":"2.0","method":"x","params":{}}\n',
+              b'{"jsonrpc":"2.0","method":"y","params":{}}\n']
+
+    class Feeder:
+        def __init__(self) -> None:
+            self.pending = list(frames)
+            self.finished = asyncio.Event()
+
+        async def readline(self) -> bytes:
+            if self.pending:
+                return self.pending.pop(0)
+            await self.finished.wait()  # idle, like an open socket
+            return b""
+
+    stream = UDSReadStream(Feeder())
+    await stream.__aenter__()
+    try:
+        first = await asyncio.wait_for(stream.receive(), timeout=5)
+        second = await asyncio.wait_for(stream.receive(), timeout=5)
+        assert first.message.method == "x", first
+        assert second.message.method == "y", second
+    finally:
+        await stream.aclose()
+
+
+async def test_receive_ends_the_stream_the_way_the_protocol_does():
+    """
+    End of stream raises `anyio`'s `EndOfStream`, not `StopAsyncIteration`.
+
+    The protocol's own implementations end that way, and a caller looping on
+    `receive()` writes `except EndOfStream`. Handing it `StopAsyncIteration`
+    would escape that handler and surface as an unhandled error far from the
+    cause.
+
+    The other half is that `__aiter__` still ends by stopping iteration, since
+    that is what `async for` requires. One stream, two documented endings, and
+    a change to either is what this test exists to catch.
+    """
+    from anyio import EndOfStream
+
+    from mcp_unix_socket import UDSReadStream
+
+    class Empty:
+        async def readline(self) -> bytes:
+            return b""  # immediate EOF, so the loop posts its sentinel
+
+    stream = UDSReadStream(Empty())
+    await stream.__aenter__()
+    try:
+        with pytest.raises(EndOfStream):
+            await asyncio.wait_for(stream.receive(), timeout=5)
+    finally:
+        await stream.aclose()
+
+    # A fresh stream for the iteration ending: the first one has consumed its
+    # sentinel, so reusing it would assert on a drained queue and pass for the
+    # wrong reason.
+    stream2 = UDSReadStream(Empty())
+    await stream2.__aenter__()
+    try:
+        seen = 0
+        async for _ in stream2:
+            seen += 1
+        assert seen == 0, "an empty stream yielded a frame"
+    finally:
+        await stream2.aclose()

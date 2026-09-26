@@ -60,6 +60,38 @@ include = [
     "/pyproject.toml",
 ]
 
+[tool.ruff]
+# Ruff ran on its defaults (E4, E7, E9, F) until 2026-09-25, so the rules that
+# catch the things this package cares about were never on. Two `# noqa`
+# comments in the tree suppressed BLE001 and ASYNC221, neither of which any
+# configuration enabled, which is the signature of checks intended and never
+# wired: a suppression that suppresses nothing reads as a decision.
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W",   # pycodestyle, pyflakes
+    "I",             # import order
+    "UP",            # pyupgrade, against the 3.12 floor
+    "B",             # bugbear: real bugs, not style
+    "SIM",           # simplifications
+    "G",             # logging: lazy %-formatting, so a filtered call is free
+    "RUF",           # including RUF100, which finds a noqa suppressing nothing
+    "BLE",           # the blind-except rule the `# noqa: BLE001` anticipated
+    "ASYNC",         # asyncio misuse, the rule set most relevant here
+]
+# SIM105 wants `contextlib.suppress` over `try/except/pass`. Seven sites do the
+# latter around `wait_closed`, and each carries a comment explaining why the
+# suppression is narrow and deliberate; the rewrite would carry the comment
+# away from the code it justifies. Revisit if those sites lose their comments.
+ignore = ["SIM105"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests set up servers with blocking path operations inside async functions;
+# ASYNC240 flags every one, and a test is not a latency-sensitive caller.
+"tests/*" = ["ASYNC240"]
+
 [dependency-groups]
 dev = ["mypy", "pytest", "pytest-asyncio", "ruff"]
 

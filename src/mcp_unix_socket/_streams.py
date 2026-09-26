@@ -150,7 +150,7 @@ class UDSReadStream:
                     TypeError,
                     ValueError,
                 ) as e:
-                    logger.error(f"Failed to deserialize MCP message: {e}")
+                    logger.error("failed to deserialize MCP message: %s", e)
                     consecutive_failures += 1
                     if consecutive_failures >= 10:
                         logger.error("too many malformed frames, ending session")
@@ -278,7 +278,7 @@ class UDSWriteStream:
             if _our_cancellation_is_pending():
                 raise
         except (OSError, RuntimeError) as e:
-            logger.error(f"Error closing UDS write stream: {e}")
+            logger.error("error closing UDS write stream: %s", e)
 
     async def aclose(self) -> None:
         """Drain, close and wait for the underlying writer."""
@@ -329,7 +329,7 @@ class UDSWriteStream:
             self._writer.write(payload)
             await self._writer.drain()
         except (OSError, RuntimeError, AttributeError) as e:
-            logger.error(f"Failed to send MCP message: {e}")
+            logger.error("failed to send MCP message: %s", e)
             raise ConnectionError(f"UDS write failure: {e}") from e
 
 

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- `receive()` is covered by tests, which it was not when it was added. It is
+  the method the SDK's `ReadStream` protocol names, and nothing in this package
+  calls it: the server runner consumes by `async for`. So the method existed
+  for consumers and was exercised by none of the suite, which is the shape that
+  ships broken. The tests assert the payload, the `EndOfStream` ending the
+  protocol's own implementations use, and that iteration still ends by
+  stopping rather than by raising; both fail with `AttributeError` when the
+  method is removed.
+- Logging goes through lazy `%`-formatting rather than f-strings, so a call
+  filtered out by level costs nothing to build. Ruff's logging rules were the
+  ones that found this, and they were not on.
+- Ruff runs an actual rule set. It had been on its defaults (`E4`, `E7`, `E9`,
+  `F`), so the rules that catch what this package cares about were never
+  enabled. Two `# noqa` comments in the tree suppressed `BLE001` and
+  `ASYNC221`, neither of which any configuration enabled, which is the
+  signature of checks intended and never wired.
+
 - The package's type annotations are checked, and the four errors that
   checking found are fixed. It ships `py.typed`, which presents those
   annotations as authoritative for consumers, and nothing had ever checked
