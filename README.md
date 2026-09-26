@@ -557,7 +557,7 @@ over `serve_unix` on Linux 7.2.6, CPython 3.12.13, 24 CPUs:
 | Payload | Calls/s | Latency | Bytes/s |
 | --- | --- | --- | --- |
 | 64 B | 12,200 to 13,200 | 73 to 80 us median, 107 to 130 us p99 | 2.1 MB/s |
-| 1 MiB | 349 to 358 | 2.80 ms per call | 366 to 375 MB/s |
+| 1 MiB | 349 to 373 | 2.68 to 2.81 ms per call | 366 to 391 MB/s |
 
 The small row's throughput is small because the work per call is fixed rather
 than because anything is slow: the frame is about 168 bytes on the wire, so
@@ -574,6 +574,10 @@ serialization.
 These are single-host numbers on one machine and are here to give an order of
 magnitude, not to be a benchmark. Nothing in the transport is tuned: there is
 no buffer pooling and no size threshold that changes the write path.
+
+`benchmarks/throughput.py` produced them and is in the repository, so the
+numbers above can be checked rather than taken on trust. It runs in seconds:
+`uv run python benchmarks/throughput.py`.
 
 ## Logging
 

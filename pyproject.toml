@@ -52,6 +52,10 @@ packages = ["src/mcp_unix_socket"]
 include = [
     "/src",
     "/tests",
+    # Same category as tests: a development artifact, and the README names it
+    # as where the throughput figures come from. A distribution whose README
+    # cites a file it does not carry sends the reader looking for nothing.
+    "/benchmarks",
     "/CHANGELOG.md",
     "/CONTRIBUTING.md",
     "/LICENSE",
@@ -88,9 +92,12 @@ select = [
 ignore = ["SIM105"]
 
 [tool.ruff.lint.per-file-ignores]
-# Tests set up servers with blocking path operations inside async functions;
-# ASYNC240 flags every one, and a test is not a latency-sensitive caller.
+# Tests and the benchmark poll for a socket file to appear before timing it.
+# ASYNC240 flags every one of those checks, and neither a test nor a setup
+# phase of a benchmark is a latency-sensitive caller: the measured region
+# starts after the wait.
 "tests/*" = ["ASYNC240"]
+"benchmarks/*" = ["ASYNC240"]
 
 [dependency-groups]
 dev = ["mypy", "pytest", "pytest-asyncio", "ruff"]
