@@ -23,7 +23,12 @@ jobs:
         python: ["3.12", "3.13"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@61b9e3751b92087fd0b06925ba6dd6314e06f089
+      # v7.0.1. The previous pin was a 2020 commit, which is older than
+      # v3.0.0 where checkout moved off the node12 runtime; runners no longer
+      # provide node12, so the first real run would have failed at the
+      # checkout step on all six legs. The job has never executed, because it
+      # is gated on the repository being public, so nothing caught it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: astral-sh/setup-uv@f5548c55522a1db0af3c84f2af3d058bc9bc2de2
       - run: uv python install ${{ matrix.python }}
       - run: uv sync --all-extras --dev
