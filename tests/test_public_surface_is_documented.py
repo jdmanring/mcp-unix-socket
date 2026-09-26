@@ -57,3 +57,69 @@ def test_the_documented_path_limit_matches_the_code():
     # takes the number and stops checking.
     text = README.read_text(encoding="utf-8")
     assert str(mcp_unix_socket.MAX_SOCKET_PATH_BYTES) in text
+
+
+def test_every_number_documented_in_prose_matches_the_code():
+    """
+    The other constants the README prints as literals.
+
+    Same reason as the path limit, and the same failure this repository has now
+    hit four times: a figure in prose is not tied to the value it describes, so
+    it drifts silently and a reader takes it and stops checking. Each assertion
+    below is a number the README states and the code defines, so changing the
+    code without the prose fails here rather than in a reader's deployment.
+
+    Deliberately NOT covered: the throughput figures (one machine, one date,
+    reported as a spread and not a contract) and the tag distance (grows with
+    every commit, so the README gives the command rather than a count).
+
+    Each assertion is scoped to the line that documents the value rather than
+    tested with `value in text`. A bare membership check is weak here in a way
+    that is easy to miss: `1024` also appears in a systemd example and in a
+    measurement, and `32 MiB` in two other rows, so `str(value) in text` passes
+    on a wrong occurrence while the documented value sits broken. Each of these
+    four assertions was verified to fail when its own number is changed.
+    """
+    from mcp_unix_socket._serve import (
+        _FD_HEADROOM,
+        _FDS_PER_CONNECTION,
+        DEFAULT_MAX_CONNECTIONS,
+        MIN_MAX_CONNECTIONS,
+    )
+
+    lines = README.read_text(encoding="utf-8").splitlines()
+
+    def row(*fragments: str, exactly: int | None = None) -> str:
+        """
+        The one line containing every fragment, and only that many lines.
+
+        A bare `value in text` is what this replaces: it passes on any
+        occurrence, and several of these numbers appear more than once. The
+        line count is asserted too, so a documented number duplicated into a
+        new row fails here rather than being silently checked in the wrong
+        place.
+        """
+        found = [ln for ln in lines if all(f in ln for f in fragments)]
+        expected = exactly if exactly is not None else 1
+        assert len(found) == expected, (
+            f"expected {expected} line(s) containing {fragments!r}, found {len(found)}: {found}"
+        )
+        return found[0]
+
+    # The frame ceiling, on the line that defines the constant and on the
+    # argument-table row that applies it.
+    mib = mcp_unix_socket.DEFAULT_MAX_MESSAGE_BYTES // (1024 * 1024)
+    constant_row = row("`DEFAULT_MAX_MESSAGE_BYTES`", "frame ceiling")
+    assert f"`{mcp_unix_socket.DEFAULT_MAX_MESSAGE_BYTES}`" in constant_row
+    assert f"({mib} MiB)" in constant_row
+    assert f"| {mib} MiB |" in row("| `max_message_bytes` |", "Largest single")
+
+    # The connection formula, spelled with its own terms, rebuilt from the
+    # constants so a change to any of the three fails here.
+    formula = f"max({MIN_MAX_CONNECTIONS}, (limit - {_FD_HEADROOM}) // {_FDS_PER_CONNECTION})"
+    cap_row = row("`default_max_connections()`", "connection ceiling")
+    assert formula in cap_row, "the formula in the README is not the code's"
+
+    # The ceiling used where no descriptor limit can be read, on the same row:
+    # the bare number is not enough, and it appears on two other lines.
+    assert f"`{DEFAULT_MAX_CONNECTIONS}` where the platform has no descriptor" in cap_row
