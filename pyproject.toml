@@ -115,12 +115,13 @@ warn_redundant_casts = true
 no_implicit_optional = true
 
 [tool.coverage.run]
-# Measured for the first time on 2026-09-25: 79% overall, with `_serve.py` at
-# 75%. The uncovered lines included the peer-uid refusal itself, which is this
-# package's entire access control. Coverage is a map of what has never run, not
-# a target: the remaining gap is largely platform-shaped (`SO_PEERCRED` on
-# Linux, `icacls` on Windows, the BSD credential path), which is what the guest
-# fleet covers and CI cannot.
+# Measured 2026-09-25: 81% overall, with `_serve.py` at 79% and `_local.py` at
+# 76%. The first run put `_serve.py` at 75% and showed the `uid != os.getuid()`
+# branch among the lines that had never executed, so the peer-uid refusal, which
+# is this package's entire access control, was covered hours later. Coverage is
+# a map of what has never run, not a target: what remains is platform-shaped
+# (`SO_PEERCRED` on Linux, `icacls` on Windows, the BSD credential path), which
+# is what the guest fleet covers and CI cannot.
 source = ["src/mcp_unix_socket"]
 
 [tool.coverage.report]

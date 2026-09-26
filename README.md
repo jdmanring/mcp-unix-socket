@@ -53,13 +53,16 @@ with `SessionMessage`; developed against 2.2.0.
 
 **Install from `main`, not from the `v0.1.0` tag.** The tag was cut on
 2026-09-19 and has not moved since, deliberately, because moving a published
-tag costs anyone who already fetched it. 34 commits have landed under the same
-`0.1.0` version string, 11 of them in `src/`, and they are not cosmetic: the
-tag predates the connection cap, the OpenBSD peer-credential fix, the
-`cleanup_socket` guard, the single-identity change and the client transport.
-Its `serve_unix` still takes `server_name` and `server_version`, which this
-version removed. The unpinned `git+https` line above resolves the default
-branch and is therefore current; pinning to the tag is not.
+tag costs anyone who already fetched it. By 2026-09-26, 43 commits had landed
+under the same `0.1.0` version string, 14 of them in `src/`, and they are not
+cosmetic: the tag predates the connection cap, the OpenBSD peer-credential fix,
+the `cleanup_socket` guard, the single-identity change and the client
+transport. Those counts are dated rather than live, and
+`git rev-list --count v0.1.0..main`, with the same command plus `-- src/`,
+reproduce them at any revision. Its `serve_unix` still takes `server_name` and
+`server_version`, which this version removed. The unpinned `git+https` line
+above resolves the default branch and is therefore current; pinning to the tag
+is not.
 
 ## Serve
 
@@ -482,6 +485,14 @@ shutdown runs, since the file is not the server's to manage. Set the mode in
 the manager (`SocketMode=0600` for systemd, `-a 0600` for s6). The peer check
 and `auth_token` still apply; they are about the connection, not the file.
 
+`max_connections` is the transport's and does not move to the manager. A
+systemd `.socket` unit can hold a backlog of connections the service has not
+accepted, which looks like the same knob and is not: the backlog bounds what the
+kernel queues before `accept`, while the cap bounds how many sessions the
+process may hold open. Leave the cap defaulted unless the unit's descriptor
+limit is deliberately lower than the process's, since the default is derived
+from that limit.
+
 ## Shutdown
 
 Cancel the task returned by `serve_unix`, or send the process an interrupt if
@@ -528,7 +539,7 @@ Everything in `__all__`, so nothing exported here is undocumented.
 |---|---|
 | `open_local_connection(endpoint)` | Connects to a `serve_local` endpoint, whichever transport it landed on. |
 | `open_local_transport(endpoint, ...)` | The `mcp.Client` transport for a `serve_local` endpoint, applying one `max_message_bytes` to both directions. |
-| `UDSReadStream`, `UDSWriteStream` | The stream pair the SDK's session is driven with, for a caller wiring its own transport. |
+| `UDSReadStream`, `UDSWriteStream` | The stream pair the SDK's session is driven with, for a caller wiring its own transport. `UDSReadStream` implements the SDK's `ReadStream` protocol, so `receive()` and `async for` both work and drain the same queue. |
 
 ### Asking about the peer
 
