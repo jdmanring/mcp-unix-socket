@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Three untested paths are covered: `serve_local`'s POSIX branch, which is the
+  one every POSIX caller takes and which only its Windows refusal had ever
+  exercised; the connection cap's non-positive validation; and the framing
+  reader under random bytes. The fuzz test asserts resynchronization rather
+  than rejection, since framing is newline-delimited and any byte sequence
+  without a newline is one unterminated message.
+
+  The `serve_local` test took three attempts to make honest. Its first version
+  passed with the delegation to `serve_unix` stripped, because a
+  request-response round trip fits under any ceiling; its second asserted a
+  `ValueError` that comes from the client's own writer ceiling, so it fired
+  whether or not the server was told anything. It now sends an over-limit frame
+  over a raw connection and asserts the server's reader ended the session.
+
 - The peer-uid refusal is tested. Coverage, measured for the first time on
   2026-09-25, put `_serve.py` at 75% and showed the `uid != os.getuid()` branch
   among the lines never executed: the suite proved a peer credential could be

@@ -1298,3 +1298,167 @@ async def test_a_socket_with_no_credential_is_refused(tmp_path, monkeypatch):
             await task2
         except asyncio.CancelledError:
             pass
+
+
+async def test_serve_local_serves_over_the_unix_socket_on_posix(tmp_path):
+    """
+    `serve_local`'s POSIX branch, which nothing exercised.
+
+    The only test naming this function drives its Windows refusal, so the path
+    every POSIX caller actually takes, which is the delegation to `serve_unix`,
+    had never run. Coverage made that visible: `_local.py` sat at 75% with the
+    whole delegation among the missing lines.
+
+    Delegation is not a no-op: `max_message_bytes` and `max_connections` are
+    forwarded, and a wrapper that dropped either would look correct in a
+    request-response test and fail only under load or on a large frame. So the
+    assertion is that a real client completes a round trip through
+    `serve_local`, which is the contract the README documents.
+    """
+    from mcp import Client
+
+    from mcp_unix_socket import open_local_transport, serve_local
+
+    endpoint = str(tmp_path / "local.sock")
+    task = asyncio.create_task(serve_local(build_server(), endpoint))
+    try:
+        for _ in range(100):
+            if os.path.exists(endpoint):
+                break
+            await asyncio.sleep(0.05)
+        assert os.path.exists(endpoint), "serve_local never bound the socket"
+        import stat as _stat
+        assert _stat.S_ISSOCK(os.stat(endpoint).st_mode), "not a socket"
+
+        async with Client(open_local_transport(endpoint, loopback=False)) as client:
+            tools = await client.list_tools()
+            assert [t.name for t in tools.tools], "no tools over serve_local"
+
+        # The forwarded argument, asserted rather than assumed, and asserted on
+        # the SERVER's reader. The obvious version of this sends an oversized
+        # frame through `open_local_transport` and expects `ValueError`, which
+        # proves nothing: that refusal comes from the client's own writer
+        # ceiling, so it fires whether or not the server was told anything.
+        # Measured: it passed with the delegation stripped.
+        #
+        # A raw connection removes the client from the question. The frame is
+        # over the small ceiling and far under the 32 MiB default, so the server
+        # ends the session only if the value reached it.
+        small = str(tmp_path / "small.sock")
+        task2 = asyncio.create_task(
+            serve_local(build_server(), small, max_message_bytes=2048)
+        )
+        try:
+            for _ in range(100):
+                if os.path.exists(small):
+                    break
+                await asyncio.sleep(0.05)
+            reader, writer = await asyncio.open_unix_connection(small, limit=64 * 1024)
+            await send(writer, {
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                           "clientInfo": {"name": "over", "version": "0"}},
+            })
+            await recv(reader)
+            # 4000 bytes of padding, no newline inside, so it is one frame of
+            # about 4 KB: over 2048, under the default.
+            writer.write((json.dumps({
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": "big", "arguments": {"pad": "y" * 4000}},
+            }) + "\n").encode())
+            await writer.drain()
+            # No reply: the server's reader hit the forwarded ceiling and ended
+            # the session rather than serving the call.
+            line = await asyncio.wait_for(reader.readline(), timeout=5)
+            assert line == b"", f"the server served a frame over its forwarded limit: {line[:60]!r}"
+            writer.close()
+        finally:
+            task2.cancel()
+            try:
+                await task2
+            except asyncio.CancelledError:
+                pass
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+async def test_a_malformed_frame_never_ends_the_session_by_itself(tmp_path):
+    """
+    Framing fuzzing: the reader must survive garbage and stay parseable.
+
+    This is the transport's only parser, on the input an unprivileged local
+    process controls, and nothing had thrown adversarial bytes at it. The
+    property under test is not "it rejects bad input" but "it stays resynced":
+    framing is newline-delimited, so any byte sequence without a newline is one
+    unterminated message and any newline ends it, whatever is inside.
+
+    Random bytes rather than hand-picked cases, because the interesting frames
+    are the ones nobody thinks to write: truncated UTF-8, a bare CR, a lone
+    brace, escaped quotes that unbalance the JSON. The session must answer a
+    good request after each, which is what separates "skipped the frame" from
+    "the reader is now misaligned".
+    """
+    import random
+
+    task, socket_path = await serve_on(tmp_path, "fuzz.sock")
+    try:
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        await send(writer, {
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                       "clientInfo": {"name": "fuzz", "version": "0"}},
+        })
+        assert await recv(reader), "the session did not start"
+
+        rng = random.Random(20260925)  # fixed, so a failure reproduces
+        # Kept under the ten-failure cutoff so the session survives by design;
+        # the point is resync, and the cutoff is separately tested.
+        for i in range(8):
+            n = rng.randrange(1, 64)
+            frame = bytes(rng.randrange(256) for _ in range(n))
+            # No embedded newline: this must arrive as one unterminated message
+            # rather than be split into frames the reader would then count.
+            frame = frame.replace(b"\n", b"x").replace(b"\r", b"y")
+            writer.write(frame + b"\n")
+            await writer.drain()
+            # A good request after each; a misaligned reader cannot answer it.
+            await send(writer, {"jsonrpc": "2.0", "id": 100 + i, "method": "tools/list",
+                                 "params": {}})
+            reply = await recv(reader)
+            assert reply.get("id") == 100 + i, f"lost sync after frame {i}: {reply}"
+        writer.close()
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+async def test_a_non_positive_connection_cap_is_refused_on_the_loopback_path(tmp_path, monkeypatch):
+    """
+    `max_connections <= 0` raises, and the branch had never run.
+
+    Coverage showed it uncovered on 2026-09-25. It sits on the loopback path,
+    which is why no Linux run reached it, but the validation is not
+    platform-specific: the platform flag is forced so it runs here rather than
+    only on the Windows legs.
+
+    The consequence of not raising is the interesting part. The cap is compared
+    with `len(sessions) > max_connections`, so zero would refuse every
+    connection including the first, and a negative would too: a server that
+    starts, logs "listening", and refuses everyone, which reads as a transport
+    fault rather than as a bad argument.
+    """
+    from mcp_unix_socket import _local
+
+    monkeypatch.setattr(_local, "IS_WINDOWS", True)
+    for bad in (0, -1):
+        with pytest.raises(ValueError, match="positive number"):
+            await _local.serve_local(
+                build_server(), str(tmp_path / f"cap{bad}"), max_connections=bad
+            )
