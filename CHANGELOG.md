@@ -64,7 +64,7 @@
   `ASYNC221`, neither of which any configuration enabled, which is the
   signature of checks intended and never wired.
 
-- The package's type annotations are checked, and the four errors that
+- The package's type annotations are checked, and the six errors that
   checking found are fixed. It ships `py.typed`, which presents those
   annotations as authoritative for consumers, and nothing had ever checked
   them: no type-checker configuration and no CI step. The SDK's own
@@ -163,8 +163,9 @@
   released, so the exposure is a window rather than a failure, but any
   process running as the same user could open it and the peer-uid check
   cannot prevent that. At the cap a new connection is closed rather than
-  queued, so open sessions are never disturbed. `max_connections=None`
-  removes the cap.
+  queued, so open sessions are never disturbed. `max_connections=None` is
+  the sentinel for the derived default and does not remove the cap; a
+  non-positive value is refused rather than read as unlimited.
 - `UDSReadStream.__aexit__` no longer waits for room in its queue. It awaited
   `put(None)` against a bounded 100-message queue, so a client that
   authenticated, sent more than 100 messages and stopped reading left the

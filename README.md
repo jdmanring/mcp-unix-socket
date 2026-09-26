@@ -53,16 +53,17 @@ with `SessionMessage`; developed against 2.2.0.
 
 **Install from `main`, not from the `v0.1.0` tag.** The tag was cut on
 2026-09-19 and has not moved since, deliberately, because moving a published
-tag costs anyone who already fetched it. By 2026-09-26, 43 commits had landed
-under the same `0.1.0` version string, 14 of them in `src/`, and they are not
-cosmetic: the tag predates the connection cap, the OpenBSD peer-credential fix,
-the `cleanup_socket` guard, the single-identity change and the client
-transport. Those counts are dated rather than live, and
-`git rev-list --count v0.1.0..main`, with the same command plus `-- src/`,
-reproduce them at any revision. Its `serve_unix` still takes `server_name` and
-`server_version`, which this version removed. The unpinned `git+https` line
-above resolves the default branch and is therefore current; pinning to the tag
-is not.
+tag costs anyone who already fetched it. More than 40 commits have landed
+under the same `0.1.0` version string since, a third of them in `src/`, and
+they are not cosmetic: the tag predates the connection cap, the OpenBSD
+peer-credential fix, the `cleanup_socket` guard, the single-identity change
+and the client transport. No count is needed to make the point and none is
+given, because the distance grows with every commit while the tag's content
+does not; `git rev-list --count v0.1.0..main`, and the same command plus
+`-- src/`, measure it at any time. Its `serve_unix` still takes `server_name`
+and `server_version`, which this version removed. The unpinned `git+https`
+line above resolves the default branch and is therefore current; pinning to
+the tag is not.
 
 ## Serve
 
@@ -158,8 +159,11 @@ process can open.
 
 At the cap a new connection is closed rather than queued, matching the SDK's
 own `max_sessions` behavior on Streamable HTTP: sessions already open are
-never disturbed, and room frees as clients leave. Pass `max_connections=None`
-to remove the cap, or a number to set it yourself.
+never disturbed, and room frees as clients leave. Pass a number to set the cap
+yourself; `max_connections=None` is the sentinel for the derived default, not
+for no cap, and there is deliberately no spelling that removes it. A cap of
+zero or less is refused rather than read as "unlimited", because a listener
+with no ceiling is the exposure this exists to close.
 
 Each connection runs as its own task on the server's event loop, and nothing
 here moves a call off it. A handler that blocks the loop therefore starves
@@ -437,7 +441,7 @@ because the parts that differ are the parts a Linux run cannot reach.
 | platform | verified on | what it establishes |
 | --- | --- | --- |
 | Linux | 6.18 / 7.2, CPython 3.13 | `SO_PEERCRED` |
-| macOS | 26.5.2, x86_64, CPython 3.12, re-run 2026-09-25 at `7edd45b` | `getpeereid(2)` through ctypes, both client-transport tests and the layout-independent peer test passing by name, the loaded source hashed against the host's (38 passed, 5 skipped) |
+| macOS | 26.5.2, x86_64, CPython 3.12, re-run 2026-09-25 at `7edd45b` | `getpeereid(2)` through ctypes and both client-transport tests passing by name. 38 passed, 5 skipped: the Windows-only `icacls` test, the Linux-only `SO_PEERCRED` test, the `cleanup_socket` guard, and the two `test_stands_alone` scans, which skip when `git ls-files` cannot list the tree |
 | FreeBSD | 15.1-RELEASE-p1, amd64, CPython 3.12, re-run 2026-09-20 at `8ba6566` | `getpeereid(2)` returning the right uid, `sun_path` at the boundary (a 103-byte path binds, 104 raises), the full suite (38 passed, 5 skipped) |
 | OpenBSD | 7.9, amd64, CPython 3.13, re-run 2026-09-20 at `e4857bf` | `getpeereid(2)`; two defects only this platform showed. `SO_PEERCRED` is laid out as OpenBSD's `struct sockpeercred`, so reading it the Linux way returned the gid as the uid and refused a uid 2 / gid 5 account its own connection. And `asyncio.start_unix_server` here does not name `cleanup_socket` while the loop does, so the guard that tested the helper left the default on and unlinked an inherited socket's path. Full suite 34 passed, 3 skipped |
 | Windows | 11 build 26100, CPython 3.12, re-run 2026-09-20 at `8ba6566` | loopback token handshake, `icacls` ACL, `serve_local` refusing the Unix-only arguments before any file is written, the loopback listener canceling its open sessions on shutdown, both protocol eras reporting one `serverInfo` on the loopback endpoint, the connection cap and the read-stream teardown on a platform with no `resource` module (16 passed, 27 skipped) |
