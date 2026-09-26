@@ -587,13 +587,32 @@ row's 75 us is far above the syscall cost of a 64-byte write. A server that
 answers with large results, as a search or a file read does, is paying for
 serialization.
 
+Concurrency is a separate question and the table above does not answer it.
+Measured 2026-09-26 with `benchmarks/throughput.py --concurrency 12`, twelve
+clients sending one call each whose handler sleeps 250 ms, all issued in
+parallel: wall time 0.260 s against 3.000 s if the transport serialized them.
+So each connection is its own task on one event loop and the transport imposes
+no queueing between sessions. That matters to a consumer only if it holds a
+resource with a single-writer rule: several clients through one listener share
+one process but not one writer's turn, so any mutual exclusion has to live
+above the transport or in the store. This package cannot supply it, because it
+sees a byte stream and never an individual call.
+
+The probe is a measurement, not a load test. It reports what the transport does
+at a client count on one machine with a handler that does no work. Its first
+version reported a fake pass: without the `initialize` handshake the server
+answers `-32602` in microseconds, and the probe read that rejection as
+fast concurrency. It now asserts every reply is a result rather than an error,
+which is the check that would have caught it.
+
 These are single-host numbers on one machine and are here to give an order of
 magnitude, not to be a benchmark. Nothing in the transport is tuned: there is
 no buffer pooling and no size threshold that changes the write path.
 
 `benchmarks/throughput.py` produced them and is in the repository, so the
 numbers above can be checked rather than taken on trust. It runs in seconds:
-`uv run python benchmarks/throughput.py`.
+`uv run python benchmarks/throughput.py`, or `--concurrency N` for the second
+measurement.
 
 ## Logging
 
