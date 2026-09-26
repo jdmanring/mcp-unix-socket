@@ -51,6 +51,16 @@ uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket"
 Requires Python 3.12 or later and `mcp` 1.8.0 or later, the first release
 with `SessionMessage`; developed against 2.2.0.
 
+**Install from `main`, not from the `v0.1.0` tag.** The tag was cut on
+2026-09-19 and has not moved since, deliberately, because moving a published
+tag costs anyone who already fetched it. 34 commits have landed under the same
+`0.1.0` version string, 11 of them in `src/`, and they are not cosmetic: the
+tag predates the connection cap, the OpenBSD peer-credential fix, the
+`cleanup_socket` guard, the single-identity change and the client transport.
+Its `serve_unix` still takes `server_name` and `server_version`, which this
+version removed. The unpinned `git+https` line above resolves the default
+branch and is therefore current; pinning to the tag is not.
+
 ## Serve
 
 ```python
