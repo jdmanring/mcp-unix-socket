@@ -27,6 +27,30 @@ def test_every_export_is_mentioned_in_the_readme():
     )
 
 
+def test_nothing_public_escapes_all():
+    # The check above only walks `__all__`, so a name that reaches the module
+    # namespace without passing through it is invisible to it. One did:
+    # `from importlib.metadata import PackageNotFoundError` at module scope left
+    # the exception readable as `mcp_unix_socket.PackageNotFoundError` while
+    # every intended public name lived in `__all__`. A module namespace is the
+    # public surface regardless of what `__all__` claims, so the set of
+    # non-underscore names is what this asserts against it.
+    #
+    # `__version__` is the one deliberate exception: public by convention,
+    # documented in the README's constants table, and not an export.
+    exported = set(mcp_unix_socket.__all__)
+    public = {name for name in vars(mcp_unix_socket) if not name.startswith("_")}
+    leaked = sorted(public - exported)
+    assert not leaked, (
+        f"readable on the module but not in __all__: {leaked}. "
+        "Either export and document it, or keep it out of this namespace."
+    )
+
+    # And the exception is real rather than accidentally public: it must be
+    # documented, since the test above cannot see a name outside `__all__`.
+    assert "__version__" in README.read_text(encoding="utf-8")
+
+
 def test_the_documented_path_limit_matches_the_code():
     # The README quotes both platform values. A constant that drifts from its
     # own documentation is worse than an undocumented one, because a reader

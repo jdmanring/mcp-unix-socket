@@ -558,6 +558,7 @@ Everything in `__all__`, so nothing exported here is undocumented.
 | `default_max_connections()` | `int` | The connection ceiling derived from this process's `RLIMIT_NOFILE`: `max(16, (limit - 64) // 2)`. `1024` where the platform has no descriptor limit to read. |
 | `SocketPathTooLong` | | The path exceeds `MAX_SOCKET_PATH_BYTES`. Raised before binding, with both numbers in the message. |
 | `SocketInUse` | | Another process is already listening there. Raised rather than unlinking, because unlinking a live socket steals it. |
+| `__version__` | The installed version | Read from the distribution's own metadata, so a wheel built from a different source tree reports what it shipped with. `"0.0.0"` when the package is not installed, which is the conventional sentinel rather than an error. |
 
 ## Throughput
 
