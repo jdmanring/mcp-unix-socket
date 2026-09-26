@@ -440,10 +440,16 @@ refused, that the Linux peer uid is read unsigned, that blank lines on the wire
 are not counted as malformed frames, that a reply over the size limit costs one
 call rather than the session, that both a Unix socket and a loopback endpoint
 report the same `serverInfo` on the legacy and the modern protocol era, that a
-connection over the cap is refused while open sessions keep working, that a cap
-of zero or less is refused rather than read as unlimited, that closing the read
+connection over the cap is refused while open sessions keep working, on the
+Unix listener and the loopback one separately since each carries its own copy
+of the cap, that a cap
+of zero or less is refused by both rather than read as unlimited, that closing the read
 stream returns even with a full queue, that `receive()` drains the same queue
-as iteration and ends it the way the protocol does, and that an SDK
+as iteration and ends it the way the protocol does, that ten consecutive
+malformed frames end the session while nine followed by a good one do not,
+that a failing credential call is refused the same way as a missing one,
+that `serve_unix_forever` writes a server error to stderr under the package's
+prefix and re-raises it, and that an SDK
 `Client` driving this package's own transport completes a large round trip in
 both directions. The Unix-specific ones skip on Windows.
 

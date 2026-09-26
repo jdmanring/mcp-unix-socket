@@ -1416,7 +1416,7 @@ async def test_a_malformed_frame_never_ends_the_session_by_itself(tmp_path):
 
         rng = random.Random(20260925)  # fixed, so a failure reproduces
         # Kept under the ten-failure cutoff so the session survives by design;
-        # the point is resync, and the cutoff is separately tested.
+        # the point is resync; the cutoff has its own test at the end of this file.
         for i in range(8):
             n = rng.randrange(1, 64)
             frame = bytes(rng.randrange(256) for _ in range(n))
@@ -1461,4 +1461,168 @@ async def test_a_non_positive_connection_cap_is_refused_on_the_loopback_path(tmp
         with pytest.raises(ValueError, match="positive number"):
             await _local.serve_local(
                 build_server(), str(tmp_path / f"cap{bad}"), max_connections=bad
+            )
+
+
+@unix_only
+async def test_the_unix_listener_caps_connections_too(tmp_path):
+    """
+    The cap on `serve_unix`, which the loopback test above does not reach.
+
+    The cap is implemented once per listener, and the earlier test drives the
+    loopback copy. Line coverage on 2026-09-26 showed the Unix copy's refusal
+    body had never executed, so the listener every POSIX deployment uses was
+    the one whose cap had never fired. Same assertions as the loopback test:
+    connections past the cap are closed, the session opened before it still
+    answers.
+    """
+    task, socket_path = await serve_on(tmp_path, "capped.sock", max_connections=2)
+    try:
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        assert (await handshake(reader, writer)).get("id") == 1
+
+        held = []
+        for _ in range(5):
+            r, w = await asyncio.open_unix_connection(socket_path)
+            try:
+                await send(w, {
+                    "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                               "clientInfo": {"name": "x", "version": "1"}},
+                })
+                line = await asyncio.wait_for(r.readline(), timeout=10)
+            except (ConnectionResetError, BrokenPipeError, TimeoutError):
+                line = b""
+            held.append((line, w))
+
+        admitted = [h for h in held if h[0]]
+        assert len(admitted) < len(held), "the cap admitted every connection"
+        assert len(admitted) <= 1, f"cap of 2 admitted {len(admitted) + 1} connections"
+
+        await send(writer, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        assert (await recv(reader)).get("id") == 2, "the first session stopped answering"
+        for _, w in held:
+            w.close()
+        writer.close()
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+@unix_only
+async def test_ten_consecutive_malformed_frames_end_the_session(tmp_path):
+    """
+    The cutoff the fuzz test stays under, which nothing had exercised.
+
+    The fuzz test's comment said the cutoff was tested separately. Line
+    coverage on 2026-09-26 showed the two lines that end the session had never
+    run. The counter is asserted to reset on a good frame as well: a counter
+    that only grows turns ten bad frames spread over a long session into a
+    disconnect the client cannot attribute to anything it just sent.
+    """
+    task, socket_path = await serve_on(tmp_path, "cutoff.sock")
+    try:
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        await handshake(reader, writer)
+
+        for _ in range(9):
+            writer.write(b"{\n")
+        await writer.drain()
+        await send(writer, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        assert (await recv(reader)).get("id") == 2, "nine malformed frames ended the session"
+
+        for _ in range(10):
+            writer.write(b"{\n")
+        await writer.drain()
+        try:
+            line = await asyncio.wait_for(reader.readline(), timeout=5)
+        except ConnectionResetError:
+            line = b""
+        assert line == b"", f"the session survived ten malformed frames: {line!r}"
+        writer.close()
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+@unix_only
+async def test_a_peer_credential_read_error_is_refused(tmp_path, monkeypatch, caplog):
+    """
+    `OSError` from the credential call is the other fail-closed branch.
+
+    `PeerCredentialUnavailable` is covered above; the syscall itself failing
+    was not. Both the close and the log line are asserted, because a close
+    alone is also what an uncaught exception in the handler produces, and
+    that would pass the connection assertion for the wrong reason.
+    """
+    from mcp_unix_socket import _serve
+
+    def failing(_sock):
+        raise OSError(22, "getpeereid failed")
+
+    monkeypatch.setattr(_serve, "peer_uid", failing)
+    task, socket_path = await serve_on(tmp_path, "cred-error.sock")
+    try:
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        line = await asyncio.wait_for(reader.readline(), timeout=5)
+        assert line == b"", f"served after the credential call failed: {line!r}"
+        assert "peer verification failed" in caplog.text
+        writer.close()
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+def test_serve_unix_forever_reports_the_error_and_reraises(monkeypatch, capsys):
+    """
+    The blocking entry point the README shows, which no test had called.
+
+    It has two behaviors of its own: an `OSError` or `RuntimeError` from the
+    server is written to stderr with the package's prefix and re-raised, and
+    a keyboard interrupt ends it quietly. `asyncio.run` is replaced so neither
+    needs a socket, and the coroutine is closed so nothing is left unawaited.
+    """
+    from mcp_unix_socket import _serve
+
+    def failing_run(coro):
+        coro.close()
+        raise OSError("address already in use")
+
+    monkeypatch.setattr(asyncio, "run", failing_run)
+    with pytest.raises(OSError, match="address already in use"):
+        _serve.serve_unix_forever(build_server(), "/nonexistent/x.sock")
+    assert "[mcp-unix-socket] address already in use" in capsys.readouterr().err
+
+    def interrupted_run(coro):
+        coro.close()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(asyncio, "run", interrupted_run)
+    assert _serve.serve_unix_forever(build_server(), "/nonexistent/x.sock") is None
+
+
+@unix_only
+async def test_a_non_positive_connection_cap_is_refused_on_the_unix_path(tmp_path):
+    """
+    The same validation as the loopback test above, on the other listener.
+
+    Found the same way as the cap refusal: the loopback copy was tested and
+    line coverage showed the Unix copy's `raise` had never run. Wrapped in a
+    timeout because a cap of zero that is not refused starts a server that
+    refuses everyone, and that hangs rather than fails.
+    """
+    for bad in (0, -1):
+        with pytest.raises(ValueError, match="positive number"):
+            await asyncio.wait_for(
+                serve_unix(build_server(), str(tmp_path / f"cap{bad}.sock"), max_connections=bad),
+                timeout=5,
             )

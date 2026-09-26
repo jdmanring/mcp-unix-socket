@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Five guards that had never fired under the suite are tested, found by
+  reading line coverage rather than test names. The Unix listener's
+  connection cap and its validation of a non-positive cap: both are
+  implemented once per listener and only the loopback copies were driven, so
+  the listener every POSIX deployment uses had a refusal body and a `raise`
+  that had never executed. The ten-malformed-frame cutoff in
+  the reader: the fuzz test's own comment said it was tested separately,
+  and nothing did. The `OSError` branch of the peer check, which is the
+  second fail-closed path beside the credential-unavailable one. And
+  `serve_unix_forever`, the entry point the README shows, whose body no test
+  had entered. Each test was confirmed to fail with its guard removed.
+  `_serve.py` moves from 79% to 88% line coverage on CPython 3.12.
+
 - Concurrency is measured, which no figure here did. `benchmarks/throughput.py
   --concurrency N` runs N clients in parallel against one listener; twelve of
   them, each calling a handler that sleeps 250 ms, finish in 0.260 s against
