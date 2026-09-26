@@ -131,8 +131,11 @@ The cap is derived from the process's own descriptor limit rather than fixed
 at a number, because the resource being budgeted is descriptors: the same
 literal is generous where `RLIMIT_NOFILE` is 262144 and fatal where it is
 1024, which is what a systemd unit gets by default. `default_max_connections()`
-reports what this process would use, which is half the limit less 64
-descriptors of headroom, floored at 16.
+reports what this process would use: 64 descriptors of headroom are set aside
+first, then the remainder is halved, since each connection costs two
+descriptors, and the result is floored at 16. Written as arithmetic,
+`max(16, (RLIMIT_NOFILE - 64) // 2)`. On this host, where the soft limit is
+262144, that is 131040.
 
 Measured under a 1024 limit: 508 idle connections, none of which ever sent a
 byte, were enough to exhaust the process and make a legitimate client unable
@@ -319,6 +322,13 @@ This is weaker than `SO_PEERCRED`: any local process able to read the token
 file can connect, where the Unix socket is guarded by the kernel's own view of
 who is calling. It is a fallback, not an equal, and it is why the Unix socket
 is preferred wherever it exists.
+
+`serve_local` is the same call on both platforms, but the Unix-only arguments
+(anything `serve_unix` accepts beyond `max_message_bytes` and
+`max_connections`) are refused on Windows with a `TypeError` naming them,
+before any file is written. They are not ignored: a silently dropped
+`require_same_uid=False` or `auth_token` would leave a caller believing a
+boundary was in place that the loopback transport does not implement.
 
 The loopback server is `serve_loopback`, a function in its own right rather
 than a branch inside `serve_local`, so the tests exercise the token handshake
@@ -515,7 +525,7 @@ Everything in `__all__`, so nothing exported here is undocumented.
 | `IS_WINDOWS` | `sys.platform == "win32"` | Which half of the transport this platform gets. |
 | `MAX_SOCKET_PATH_BYTES` | `107` on Linux, `103` elsewhere | What `sun_path` can carry, minus the terminator. macOS's default temporary directory is already about 100 bytes deep, so this is reached in practice rather than in theory. |
 | `DEFAULT_MAX_MESSAGE_BYTES` | `33554432` (32 MiB) | The frame ceiling, so a peer cannot exhaust memory with one unterminated line. |
-| `default_max_connections()` | `int` | The connection ceiling derived from this process's `RLIMIT_NOFILE`. Half the limit less 64 descriptors of headroom, floored at 16. |
+| `default_max_connections()` | `int` | The connection ceiling derived from this process's `RLIMIT_NOFILE`: `max(16, (limit - 64) // 2)`. `1024` where the platform has no descriptor limit to read. |
 | `SocketPathTooLong` | | The path exceeds `MAX_SOCKET_PATH_BYTES`. Raised before binding, with both numbers in the message. |
 | `SocketInUse` | | Another process is already listening there. Raised rather than unlinking, because unlinking a live socket steals it. |
 
