@@ -412,7 +412,9 @@ were needed to make it run against `mcp` 2.x.
 The tests, run over a real socket rather than a mock: an initialize and
 `tools/list` round trip, the 0600 mode, recovery from a stale socket file left
 by a previous process, refusal to take over a socket another process is still
-serving, a malformed frame not ending the session, a message larger than the
+serving, a connection from another uid refused before a byte is read, a
+connection whose uid cannot be determined refused for the same reason, a
+malformed frame not ending the session, a message larger than the
 asyncio default crossing in both directions, the token handshake on the
 loopback transport and its file permissions, two clients served concurrently,
 that the package never calls `logging.basicConfig`, that canceling the
@@ -423,8 +425,10 @@ that the Linux peer uid is read unsigned, that blank lines on the wire are not
 counted as malformed frames, that a reply over the size limit costs one
 call rather than the session, that both a Unix socket and a loopback endpoint
 report the same `serverInfo` on the legacy and the modern protocol era, that a
-connection over the cap is refused while open sessions keep working, that
-closing the read stream returns even with a full queue, and that an SDK
+connection over the cap is refused while open sessions keep working, that a cap
+of zero or less is refused rather than read as unlimited, that closing the read
+stream returns even with a full queue, that `receive()` drains the same queue
+as iteration and ends it the way the protocol does, and that an SDK
 `Client` driving this package's own transport completes a large round trip in
 both directions. The Unix-specific ones skip on Windows.
 
@@ -609,10 +613,23 @@ These are single-host numbers on one machine and are here to give an order of
 magnitude, not to be a benchmark. Nothing in the transport is tuned: there is
 no buffer pooling and no size threshold that changes the write path.
 
+**Re-running them reproduces lower figures, and that is not a regression.**
+Measured 2026-09-26, four runs of the same code on the same host reported
+10,485 to 12,802 calls/s where the floor above is 12,200, and 243 to 311
+calls/s at 1 MiB where the floor is 349. Two candidate causes were checked and
+neither explains it alone: the figures did not track load average (a run at
+load 12.36 reported 11,047, within the range of runs at load 1.05), and this
+host scales CPU frequency between roughly 3000 and 4800 MHz, which was not
+held constant for either the published range or the re-runs. Until the
+frequency is pinned, treat the range as the figure from one quiet session
+rather than as an envelope, and read the script's own configuration line for
+the conditions of any new run.
+
 `benchmarks/throughput.py` produced them and is in the repository, so the
 numbers above can be checked rather than taken on trust. It runs in seconds:
 `uv run python benchmarks/throughput.py`, or `--concurrency N` for the second
-measurement.
+measurement. It prints its CPU count and load average, because a figure
+without its conditions cannot be compared against these.
 
 ## Logging
 

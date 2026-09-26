@@ -167,6 +167,13 @@ async def main() -> None:
     reader, writer = await asyncio.open_unix_connection(path, limit=8 * 1024 * 1024)
     await handshake(reader, writer)        # not counted in the measurements
 
+    print(f"configuration: {len(os.sched_getaffinity(0))} CPUs available, "
+          f"load average {os.getloadavg()[0]:.2f}")
+    print("  Recorded because these were measured on a shared machine. The")
+    print("  README's range came from a quiet run: measured here at load ~1.05")
+    print("  the same code reported about 10,200 calls/s against that floor of")
+    print("  12,200, so a lower figure is not by itself a regression.")
+
     # Small-message sequential latency.
     lat = []
     for i in range(N_SMALL):
