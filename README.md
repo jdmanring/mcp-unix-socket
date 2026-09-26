@@ -528,8 +528,8 @@ Everything in `__all__`, so nothing exported here is undocumented.
 
 | Name | What it does |
 |---|---|
-| `serve_unix_forever(server, path, ...)` | Blocking entry point. Serves until interrupted, then cleans up. |
-| `serve_unix(server, path, ...)` | The same, as a coroutine, for a caller that owns the event loop. `sock=` instead of `path` serves on an inherited listening socket. |
+| `serve_unix_forever(server, socket_path, ...)` | Blocking entry point. Serves until interrupted, then cleans up. |
+| `serve_unix(server, socket_path, ...)` | The same, as a coroutine, for a caller that owns the event loop. `sock=` instead of `socket_path` serves on an inherited listening socket. |
 | `serve_local(server, endpoint, ...)` | `serve_unix` where `AF_UNIX` exists, `serve_loopback` where it does not. |
 | `serve_loopback(server, endpoint, ...)` | An ephemeral loopback port guarded by a shared secret, written to `<endpoint>.port` and `<endpoint>.token`. A function in its own right rather than a branch inside `serve_local`, so the token handshake is exercised by its own tests on every platform. |
 
