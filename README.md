@@ -40,6 +40,16 @@ Neither official SDK ships such a transport, and the Python SDK's documented
 answer to "connect to a server that is already running" is HTTP. This package
 is the socket option.
 
+That is a search result rather than an assumption, and it is dated because a
+claim about what exists ages: as of 2026-09-26, a code search across both SDK
+repositories for `AF_UNIX`, `open_unix_connection` and `start_unix_server`
+returns no file, seven candidate names on PyPI all return 404, and the one
+project found speaking MCP over `AF_UNIX` is a Go multiplexer that dials
+sockets without checking who is at the other end. It is a consumer of servers
+like this one, not an alternative to it. The search and its bounds are recorded
+in the research library note `mcp-unix-socket-competitive-position-2026-09-26.md`,
+along with the check that no other public project shares this package's code.
+
 ## Install
 
 Git-only. The package is not on PyPI.
