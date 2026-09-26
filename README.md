@@ -548,6 +548,33 @@ Everything in `__all__`, so nothing exported here is undocumented.
 | `SocketPathTooLong` | | The path exceeds `MAX_SOCKET_PATH_BYTES`. Raised before binding, with both numbers in the message. |
 | `SocketInUse` | | Another process is already listening there. Raised rather than unlinking, because unlinking a live socket steals it. |
 
+## Throughput
+
+Measured on 2026-09-25, because nothing had ever put a number on this and a
+consumer sizing a deployment has no other basis. One client, sequential calls,
+over `serve_unix` on Linux 7.2.6, CPython 3.12.13, 24 CPUs:
+
+| Payload | Calls/s | Latency | Bytes/s |
+| --- | --- | --- | --- |
+| 64 B | 12,200 to 13,200 | 73 to 80 us median, 107 to 130 us p99 | 2.1 MB/s |
+| 1 MiB | 349 to 358 | 2.80 ms per call | 366 to 375 MB/s |
+
+The small row's throughput is small because the work per call is fixed rather
+than because anything is slow: the frame is about 168 bytes on the wire, so
+12,700 calls/s is one call every 79 us regardless of how little is in it.
+
+The configuration is part of the number: one connection, one call in flight at
+a time, so this is per-session rate and not a concurrency figure. Frames are
+newline-delimited JSON, so the cost is dominated by JSON encode and decode
+rather than by the socket: the 1 MiB row moves about 370 MB/s, and the small
+row's 75 us is far above the syscall cost of a 64-byte write. A server that
+answers with large results, as a search or a file read does, is paying for
+serialization.
+
+These are single-host numbers on one machine and are here to give an order of
+magnitude, not to be a benchmark. Nothing in the transport is tuned: there is
+no buffer pooling and no size threshold that changes the write path.
+
 ## Logging
 
 The package logs to the `mcp_unix_socket` logger and never configures logging itself,
