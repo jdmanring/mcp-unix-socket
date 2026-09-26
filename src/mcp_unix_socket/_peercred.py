@@ -61,6 +61,18 @@ _GETPEEREID = _load_getpeereid()
 
 
 def _bsd_peer_uid(sock: socket.socket) -> int:
+    """
+    The peer uid through `getpeereid(2)`.
+
+    Carries its own `None` guard rather than leaving it to the caller. The one
+    caller checks first, so this cannot fire today, but the check is the
+    invariant this function depends on and a second caller would not know to
+    repeat it: `_GETPEEREID` is None wherever `libc` has no `getpeereid`, and
+    calling it there raises `TypeError` rather than the
+    `PeerCredentialUnavailable` that `peer_uid` promises.
+    """
+    if _GETPEEREID is None:
+        raise PeerCredentialUnavailable("getpeereid is not available in libc")
     uid = ctypes.c_uint32()
     gid = ctypes.c_uint32()
     if _GETPEEREID(sock.fileno(), ctypes.byref(uid), ctypes.byref(gid)) != 0:

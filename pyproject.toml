@@ -77,3 +77,20 @@ no_implicit_optional = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+
+[tool.pyright]
+# Serena's Python language server runs Pyright for diagnostics, and without
+# this it resolves against an environment holding none of the project's
+# dependencies: every import in `_streams.py` reported "could not be resolved"
+# while mypy, pointed at the venv, was clean.
+venvPath = "."
+venv = ".venv"
+# `src` is the published contract and is clean under both checkers. `tests` is
+# excluded because it drives the SDK through two deliberate liberties that are
+# valid at runtime and rejected by a checker: pydantic field aliases
+# (`inputSchema` for the declared `input_schema`), and duck-typed fakes passed
+# where a `StreamReader` is annotated, which is how the over-limit and
+# full-queue paths get exercised without a socket. mypy remains the gate CI
+# enforces, over `src`.
+include = ["src"]
+
