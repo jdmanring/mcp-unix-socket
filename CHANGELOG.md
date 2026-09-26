@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The source distribution ships only the project's own files. Hatchling's
+  sdist defaults to everything in the tree and does not read `.gitignore`, so
+  an untracked local file was included: `.claude/settings.local.json`, which
+  the global gitignore covers and git does not track. Measured by building the
+  sdist and diffing its contents against `git ls-files`; it was the single
+  file in one and not the other. The wheel was never affected, since it names
+  one package.
+
 - A read that exceeds the connection's limit now logs the limit and the
   direction rather than the reader's generic `Separator is not found`. The
   reading process is the only one that can state this cause: the peer's own

@@ -42,6 +42,24 @@ packages = ["src/mcp_unix_socket"]
 [tool.hatch.build.targets.wheel.force-include]
 "src/mcp_unix_socket/py.typed" = "mcp_unix_socket/py.typed"
 
+# The sdist defaults to every file in the tree that is not otherwise excluded,
+# and it does not read .gitignore, so an untracked local file ships. Measured
+# 2026-09-25: `.claude/settings.local.json`, which the global gitignore covers
+# and which git does not track, was in the sdist and in no other artifact. The
+# explicit include list is what the wheel already does implicitly by naming one
+# package, so this keeps the two from drifting apart again.
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/CHANGELOG.md",
+    "/CONTRIBUTING.md",
+    "/LICENSE",
+    "/README.md",
+    "/SECURITY.md",
+    "/pyproject.toml",
+]
+
 [dependency-groups]
 dev = ["pytest", "pytest-asyncio", "ruff"]
 
