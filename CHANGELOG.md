@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- The module namespace holds exactly what `__all__` promises.
+  `PackageNotFoundError` was imported at module scope for the version lookup
+  and stayed bound, so `mcp_unix_socket.PackageNotFoundError` resolved while
+  every intended public name was declared. The import is private to the
+  module now. No behavior change: the same exception is caught, under a
+  private name.
+- `__version__` was public and documented nowhere. It reads the installed
+  distribution's metadata, so a wheel built from a different source tree
+  reports what it shipped with, and it is `"0.0.0"` when the package is not
+  installed rather than raising. It is now in the README's constants table.
+
+- Documentation claims the tree had outgrown are corrected. The Install
+  section's tag distance (34 commits and 11 in `src/` when measured, 43 and
+  14 now), the collected test count in the local notes, the coverage figures and
+  the line they named as never executed, and the `UDSReadStream` entry's
+  silence about `receive()`. Socket activation now says that
+  `max_connections` stays the transport's, since a manager's backlog bounds a
+  different thing.
+
+  The test count is dropped rather than corrected. It had been fixed three
+  times, and the README stopped carrying it in `3c9a40a` for the same reason:
+  the number is a property of the tree, and prose in an always-loaded file
+  cannot track a tree. The command block now names the property that matters,
+  that a skip beyond the platform-shaped ones is a gap.
+
 - Three untested paths are covered: `serve_local`'s POSIX branch, which is the
   one every POSIX caller takes and which only its Windows refusal had ever
   exercised; the connection cap's non-positive validation; and the framing
