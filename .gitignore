@@ -14,3 +14,6 @@ __pycache__/
 # `.graphifyignore` next to it IS tracked: it is what keeps the build off the
 # dependency tree, where .py files outnumber source 155 to 1.
 graphify-out/
+
+# Written by `pytest --cov`; regenerated on every run.
+.coverage

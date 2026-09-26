@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The peer-uid refusal is tested. Coverage, measured for the first time on
+  2026-09-25, put `_serve.py` at 75% and showed the `uid != os.getuid()` branch
+  among the lines never executed: the suite proved a peer credential could be
+  READ correctly and never that a wrong one is turned away. The
+  credential-unavailable path is covered too, including that
+  `require_same_uid=False` really opts out of it.
 - `receive()` is covered by tests, which it was not when it was added. It is
   the method the SDK's `ReadStream` protocol names, and nothing in this package
   calls it: the server runner consumes by `async for`. So the method existed

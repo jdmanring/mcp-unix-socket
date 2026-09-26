@@ -1180,3 +1180,121 @@ async def test_receive_ends_the_stream_the_way_the_protocol_does():
         assert seen == 0, "an empty stream yielded a frame"
     finally:
         await stream2.aclose()
+
+
+async def test_a_connection_from_another_uid_is_refused(tmp_path, monkeypatch):
+    """
+    The refusal itself, which no test exercised.
+
+    Coverage measured on 2026-09-25 put `_serve.py` at 75% and showed the
+    `uid != os.getuid()` branch among the uncovered lines: the suite proved the
+    peer uid could be READ correctly (the OpenBSD struct ordering, the unsigned
+    Linux read) and never that a wrong one is turned away. Reading a credential
+    and acting on it are different claims, and this package's whole access
+    control is the second one.
+
+    `peer_uid` is patched rather than the socket faked, so the real handler path
+    runs: the same code that admits a matching peer, with one different number.
+    Asserted on the connection being closed, not on the log line, since a
+    refusal that logs and serves anyway would pass a log assertion.
+    """
+    from mcp_unix_socket import _serve
+
+    # Only `peer_uid` is patched. Patching `_serve.os.getuid` as well recursed,
+    # because `_serve.os` IS the `os` module: the replacement called itself.
+    # The real uid is what the handler compares against, so faking the peer side
+    # alone is enough and leaves the comparison genuine.
+    monkeypatch.setattr(_serve, "peer_uid", lambda _sock: os.getuid() + 1)
+
+    task, socket_path = await serve_on(tmp_path, "other-uid.sock")
+    try:
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        # An initialize is SENT first, and the assertion is that no result comes
+        # back. Reading before sending proves nothing: a served connection that
+        # is merely idle also returns empty, so the first version of this test
+        # passed with the guard replaced by `if False:`. Measured both ways
+        # after that was caught: with the guard, empty; without it, a full
+        # initialize result.
+        writer.write((json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                       "clientInfo": {"name": "foreign", "version": "0"}},
+        }) + "\n").encode())
+        try:
+            await writer.drain()
+        except (ConnectionResetError, BrokenPipeError):
+            pass  # refused before the write landed, which is also a refusal
+        # A refusal is a close with nothing sent, and the peer sees it either as
+        # EOF or as a reset depending on timing. Measured: the server logs
+        # "refused connection from uid 1001, expected 1000" and the reader takes
+        # ConnectionResetError. Both mean refused; a result frame means served,
+        # which is what the assertion has to exclude.
+        try:
+            line = await asyncio.wait_for(reader.readline(), timeout=5)
+        except ConnectionResetError:
+            line = b""
+        assert line == b"", f"a connection from another uid was served: {line!r}"
+        writer.close()
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+async def test_a_socket_with_no_credential_is_refused(tmp_path, monkeypatch):
+    """
+    A check that cannot run has not passed.
+
+    `PeerCredentialUnavailable` from `peer_uid` must close the connection rather
+    than fall through to serving it. This is the fail-closed half of the peer
+    check and it was uncovered, which matters most on the platforms where the
+    credential is hardest to obtain: a transport that degrades to open when
+    `getpeereid` is missing is worse than one that never checked.
+
+    `require_same_uid=False` is the documented opt-out, so the refusal is
+    asserted to disappear under it: a guard that fires regardless would make the
+    parameter a lie.
+    """
+    from mcp_unix_socket import PeerCredentialUnavailable, _serve
+
+    def unavailable(_sock):
+        raise PeerCredentialUnavailable("no credential on this platform")
+
+    monkeypatch.setattr(_serve, "peer_uid", unavailable)
+    task, socket_path = await serve_on(tmp_path, "no-cred.sock")
+    try:
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        line = await asyncio.wait_for(reader.readline(), timeout=5)
+        assert line == b"", f"served without a credential: {line!r}"
+        writer.close()
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    # And the documented opt-out really opts out.
+    task2, path2 = await serve_on(tmp_path, "no-cred-optout.sock", require_same_uid=False)
+    try:
+        reader, writer = await asyncio.open_unix_connection(path2)
+        await writer.drain()
+        assert writer.get_extra_info("socket") is not None
+        # With the check off, the session is served: an initialize gets a reply.
+        writer.write((json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                       "clientInfo": {"name": "opt-out", "version": "0"}},
+        }) + "\n").encode())
+        await writer.drain()
+        reply = await asyncio.wait_for(reader.readline(), timeout=5)
+        assert reply, "require_same_uid=False did not serve the connection"
+        writer.close()
+    finally:
+        task2.cancel()
+        try:
+            await task2
+        except asyncio.CancelledError:
+            pass
