@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- A read that exceeds the connection's limit now logs the limit and the
+  direction rather than the reader's generic `Separator is not found`. The
+  reading process is the only one that can state this cause: the peer's own
+  ceiling was fixed at its own connect, so it cannot see this connection's and
+  a write over it completes with no error anywhere. Measured against a real
+  listener with a client limited to 64 KiB against a 300,000-byte reply, the
+  caller sees only the SDK's `ExceptionGroup: unhandled errors in a TaskGroup`,
+  so the number was previously nowhere in the failure. The limit is read from
+  the reader itself, not taken as an argument, so a call site cannot report a
+  value that disagrees with the one in force.
+- The README states that each connection is a task on one event loop and that
+  nothing here moves a call off it, so a blocking call in an `async def`
+  handler starves every other session regardless of `max_connections`. A
+  consumer hit this and fixed it on their side with `asyncio.to_thread`; the
+  transport cannot fix it for them, and the cost of finding out otherwise is a
+  measurement on a live server.
+
 - The loopback listener cancels its open sessions when it shuts down, as the
   Unix-socket listener already did. It previously closed the socket and
   removed the port and token files while authenticated session tasks kept

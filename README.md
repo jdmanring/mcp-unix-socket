@@ -105,6 +105,15 @@ skipped. The reader is left positioned inside a message with no way to find
 the next boundary, so continuing would parse the tail of one message as the
 whole of the next.
 
+A failure here is diagnosed from the reading side's log, because that is the
+only place the cause exists. The peer's own ceiling was fixed at its own
+connect, so it cannot see this connection's, and a write over it completes with
+no error anywhere. A client author therefore sees only the SDK's
+`ExceptionGroup: unhandled errors in a TaskGroup`, with nothing naming the
+limit. The transport logs the ceiling and the direction at the point of
+failure, on the `mcp_unix_socket` logger, so configure that logger on the
+reading side before debugging a session that ends early.
+
 An outbound message that would exceed it is refused before a byte is written.
 The SDK's dispatcher turns that refusal into a JSON-RPC error reply naming
 both sizes, and the session continues: a tool result too large for the
@@ -135,6 +144,14 @@ At the cap a new connection is closed rather than queued, matching the SDK's
 own `max_sessions` behavior on Streamable HTTP: sessions already open are
 never disturbed, and room frees as clients leave. Pass `max_connections=None`
 to remove the cap, or a number to set it yourself.
+
+Each connection runs as its own task on the server's event loop, and nothing
+here moves a call off it. A handler that blocks the loop therefore starves
+every other session for its duration, and `max_connections` does not help: the
+cap bounds how many sessions exist, not how the loop is shared between them. A
+synchronous call inside an `async def` handler is the usual cause, so wrap it
+in `asyncio.to_thread`. A single client is not exempt either, since a blocked
+loop cannot service that client's own reads while it is blocked.
 
 ## Connect
 
@@ -388,7 +405,7 @@ because the parts that differ are the parts a Linux run cannot reach.
 | platform | verified on | what it establishes |
 | --- | --- | --- |
 | Linux | 6.18 / 7.2, CPython 3.13 | `SO_PEERCRED` |
-| macOS | 26.5.2, x86_64, CPython 3.12, re-run 2026-09-20 at `7c2f604` | `getpeereid(2)` through ctypes, the full suite (31 passed, 4 skipped) |
+| macOS | 26.5.2, x86_64, CPython 3.12, re-run 2026-09-25 at `7edd45b` | `getpeereid(2)` through ctypes, both client-transport tests and the layout-independent peer test passing by name, the loaded source hashed against the host's (38 passed, 5 skipped) |
 | FreeBSD | 15.1-RELEASE-p1, amd64, CPython 3.12, re-run 2026-09-20 at `8ba6566` | `getpeereid(2)` returning the right uid, `sun_path` at the boundary (a 103-byte path binds, 104 raises), the full suite (38 passed, 5 skipped) |
 | OpenBSD | 7.9, amd64, CPython 3.13, re-run 2026-09-20 at `e4857bf` | `getpeereid(2)`; two defects only this platform showed. `SO_PEERCRED` is laid out as OpenBSD's `struct sockpeercred`, so reading it the Linux way returned the gid as the uid and refused a uid 2 / gid 5 account its own connection. And `asyncio.start_unix_server` here does not name `cleanup_socket` while the loop does, so the guard that tested the helper left the default on and unlinked an inherited socket's path. Full suite 34 passed, 3 skipped |
 | Windows | 11 build 26100, CPython 3.12, re-run 2026-09-20 at `8ba6566` | loopback token handshake, `icacls` ACL, `serve_local` refusing the Unix-only arguments before any file is written, the loopback listener canceling its open sessions on shutdown, both protocol eras reporting one `serverInfo` on the loopback endpoint, the connection cap and the read-stream teardown on a platform with no `resource` module (16 passed, 27 skipped) |

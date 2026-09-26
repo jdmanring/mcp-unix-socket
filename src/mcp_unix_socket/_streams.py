@@ -91,7 +91,28 @@ class UDSReadStream:
                     # message with no way to find the next boundary. Ending the
                     # session is the honest response; continuing would parse
                     # the tail of one message as the whole of the next.
-                    logger.error("message exceeded the stream limit, ending session: %s", error)
+                    #
+                    # The cause is stated here and nowhere else. The peer is a
+                    # separate process and its own `max_message_bytes` was set
+                    # at its own connect, so this ceiling is not visible to it
+                    # and it has no way to know it overshot one. A client author
+                    # in particular sees only the SDK's ExceptionGroup, so the
+                    # limit and the direction have to be in this line.
+                    #
+                    # Read from the reader rather than taken as a constructor
+                    # argument: a call site that forgot to pass it would print
+                    # a limit that is not the one in force, which is the same
+                    # silent-disagreement shape as the two ceilings this
+                    # package's transport exists to couple.
+                    limit = getattr(self._reader, "_limit", None)
+                    logger.error(
+                        "read limit exceeded, ending session: the peer sent a line "
+                        "longer than this connection's %s-byte ceiling, and the "
+                        "reader is now mid-message with no boundary to resync on "
+                        "(%s)",
+                        limit if limit is not None else "unknown",
+                        error,
+                    )
                     break
                 if not line:
                     # Socket closed

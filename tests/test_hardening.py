@@ -1036,3 +1036,60 @@ async def test_the_client_transport_reads_a_reply_larger_than_the_asyncio_defaul
             await task
         except asyncio.CancelledError:
             pass
+
+
+async def test_a_read_limit_failure_names_the_limit_and_the_direction(caplog):
+    """
+    The reading process is the only one that can state the cause of a read
+    limit failure, so the message has to carry it.
+
+    The peer is a separate process whose own `max_message_bytes` was fixed at
+    its own connect: this connection's ceiling is not visible to it, and it has
+    no way to know it overshot one. Measured against a real `serve_unix`
+    listener with a client limited to 64 KiB against a 300,000-byte reply: the
+    server's write succeeds with no error anywhere, and the caller gets
+    `ExceptionGroup: unhandled errors in a TaskGroup` with nothing else. So if
+    this line does not carry the number and the direction, neither is in the
+    failure at all.
+
+    Asserted on the message, not on the exception. "It logged something" would
+    pass with the old line, which named neither.
+    """
+    import logging
+
+    from mcp_unix_socket import UDSReadStream
+
+    limit = 4096
+
+    class OverLimit:
+        """Stand-in for an asyncio reader that hit its separator limit.
+
+        Carries `_limit` because that is where the real StreamReader keeps it,
+        and the point of reading it from the reader is that the call site
+        cannot pass a value that disagrees with the one in force.
+        """
+
+        def __init__(self) -> None:
+            self._limit = limit
+            self._sent = False
+
+        async def readline(self) -> bytes:
+            if self._sent:
+                return b""
+            self._sent = True
+            raise ValueError("Separator is not found, and chunk exceed the limit")
+
+    stream = UDSReadStream(OverLimit())
+    with caplog.at_level(logging.ERROR, logger="mcp_unix_socket"):
+        await stream.__aenter__()
+        for _ in range(200):
+            if caplog.records:
+                break
+            await asyncio.sleep(0.02)
+        await stream.__aexit__(None, None, None)
+
+    assert caplog.records, "an over-limit read logged nothing at all"
+    message = caplog.records[0].getMessage()
+    assert str(limit) in message, message
+    assert "peer sent" in message, message
+    assert "ceiling" in message, message
