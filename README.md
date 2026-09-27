@@ -532,8 +532,9 @@ from that limit.
 Cancel the task returned by `serve_unix`, or send the process an interrupt if
 it runs under `serve_unix_forever`. Both listeners, the Unix-socket one and
 the loopback one `serve_local` falls back to on Windows, cancel their open
-sessions, close their socket and unlink the socket file, and do so without
-waiting on clients that are connected but idle.
+sessions, close their socket, and remove the files they created: the socket
+file on the Unix listener, the `.port` and `.token` files on the loopback one.
+Neither waits on clients that are connected but idle.
 
 That last part is the reason this does not call `asyncio.Server.serve_forever`.
 On cancellation that method runs `close()` and then awaits `wait_closed()`

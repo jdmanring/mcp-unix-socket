@@ -11,6 +11,12 @@
   once by removing them, and this is the third time: the figures are gone and
   the two `git rev-list --count` commands that measure them are named instead.
 
+- The Shutdown section said both listeners unlink "the socket file" in a
+  sentence about both of them. The loopback listener has no socket file: it
+  removes the `.port` and `.token` files it wrote, and a Windows reader
+  following the sentence would look for a file that never existed. Each
+  listener's cleanup now names the files it actually removes.
+
 - Five guards that had never fired under the suite are tested, found by
   reading line coverage rather than test names. The Unix listener's
   connection cap and its validation of a non-positive cap: both are
