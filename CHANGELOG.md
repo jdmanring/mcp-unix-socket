@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The README opens with a Quick start: a server and a client over one socket,
+  in one process so the block runs as written. A reader who arrived already
+  convinced previously had to scroll past fifty lines of justification to
+  reach the first working example. The block is executed by a test that
+  extracts it from the README and runs it against a temporary socket path, and
+  the negative control is the bind wait: removing it fails the test. The
+  install line is not repeated there, only linked, since a command kept in two
+  places is the shape that drifted in this file twice already.
+
 - The README cited an internal note by filename as the record
   of its competitive-position search. No reader of this repository can open
   that path, so the citation was a dead end in a public document: it asked a

@@ -123,3 +123,54 @@ def test_every_number_documented_in_prose_matches_the_code():
     # The ceiling used where no descriptor limit can be read, on the same row:
     # the bare number is not enough, and it appears on two other lines.
     assert f"`{DEFAULT_MAX_CONNECTIONS}` where the platform has no descriptor" in cap_row
+
+
+def test_the_quick_start_block_runs():
+    """
+    The Quick start block is executed, not merely parsed.
+
+    A README example is a promise that a reader can copy it and get a working
+    program. Nothing checked that, and this block is the first thing a visitor
+    meets. It builds a server, waits for the bind, connects a real SDK client
+    over a real socket and lists tools.
+
+    Run in a subprocess against a temporary socket path, because the block is
+    written for `/run/user/1000` and a test uid is not 1000. The code is
+    extracted from the README and run verbatim apart from that one path, so a
+    change that breaks the example fails here rather than in a reader's first
+    five minutes.
+    """
+    import re
+    import subprocess
+    import sys
+    import tempfile
+
+    text = README.read_text(encoding="utf-8")
+    block = re.search(r"## Quick start.*?```python\n(.*?)```", text, re.S)
+    assert block, "the Quick start python block is missing or is not fenced as python"
+
+    code = block.group(1)
+    assert "serve_unix" in code and "open_local_transport" in code, (
+        "the quick start no longer shows both halves; it is the only place that does"
+    )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = str(Path(tmp) / "quick.sock")
+        source = code.replace('"/run/user/1000/my-server.sock"', repr(path))
+        assert path in source, (
+            "the socket path in the quick start changed; this test no longer redirects it"
+        )
+
+        result = subprocess.run(
+            [sys.executable, "-c", source],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    assert result.returncode == 0, (
+        f"the quick start block failed to run.\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+    )
+    # The block prints the tool list. Assert the payload, not just the exit
+    # code: a block that printed nothing would exit 0 and still be broken.
+    assert "ping" in result.stdout, f"the quick start did not list the tool:\n{result.stdout}"

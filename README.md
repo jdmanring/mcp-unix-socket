@@ -2,6 +2,54 @@
 
 Serve a Model Context Protocol server over a Unix domain socket.
 
+## Quick start
+
+Install with the `uv add` line under [Install](#install), which also says why
+to take `main` rather than the tagged release.
+
+A server and a client talking over one socket, in one process so it runs as
+written. In a deployment they are separate processes; the sections below take
+each half in full.
+
+```python
+import asyncio
+import os
+
+from mcp import Client, types
+from mcp.server import Server
+from mcp_unix_socket import open_local_transport, serve_unix
+
+SOCKET = "/run/user/1000/my-server.sock"
+
+
+async def main():
+    server = Server("my-server", version="1.0.0")
+
+    async def handle_list_tools(_req, _params):
+        return types.ListToolsResult(
+            tools=[types.Tool(name="ping", description="ping", inputSchema={"type": "object"})]
+        )
+
+    server.add_request_handler("tools/list", types.PaginatedRequestParams, handle_list_tools)
+
+    task = asyncio.create_task(serve_unix(server, SOCKET))
+    while not os.path.exists(SOCKET):  # the bind is inside the task
+        await asyncio.sleep(0.01)
+
+    async with Client(open_local_transport(SOCKET)) as client:
+        print(await client.list_tools())
+
+    task.cancel()
+
+
+asyncio.run(main())
+```
+
+That prints the tool list. From there: [Serve](#serve) covers the server half,
+[Connect](#connect) the client half and the `socat` bridge that lets any
+existing MCP client reach the socket, and [Security](#security) explains the
+peer-uid check that runs before a byte is read.
+
 ## About the name
 
 The Unix socket is the product and the loopback listener is the fallback for
@@ -505,7 +553,8 @@ that `serve_unix_forever` writes a server error to stderr under the package's
 prefix and re-raises it, and that an SDK
 `Client` driving this package's own transport completes a large round trip in
 both directions and completes the token handshake against a server started
-with `auth_token`. The Unix-specific ones skip on Windows.
+with `auth_token`, and that the Quick start block above runs as written when
+it is extracted from this file. The Unix-specific ones skip on Windows.
 
 That is a summary of what the suite covers rather than an inventory of it, and
 it is worth reading as one: it names the behaviors a reader would otherwise
