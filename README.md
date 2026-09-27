@@ -46,9 +46,19 @@ repositories for `AF_UNIX`, `open_unix_connection` and `start_unix_server`
 returns no file, seven candidate names on PyPI all return 404, and the one
 project found speaking MCP over `AF_UNIX` is a Go multiplexer that dials
 sockets without checking who is at the other end. It is a consumer of servers
-like this one, not an alternative to it. The search and its bounds are recorded
-in the research library note `mcp-unix-socket-competitive-position-2026-09-26.md`,
-along with the check that no other public project shares this package's code.
+like this one, not an alternative to it. The name check re-runs in one line
+each, and both returned 404 when this was written:
+
+```sh
+for n in mcp-unix-socket mcp-uds mcp-socket; do
+  printf '%s: %s\n' "$n" "$(curl -s -o /dev/null -w '%{http_code}' https://pypi.org/pypi/$n/json)"
+done
+```
+
+The code search is `gh search code` for the same three symbols over the SDK
+repositories, bounded by the SDK revision this package is built against, which
+Install and SDK compatibility both name. This paragraph is the only part of
+this document that ages, so re-run both before trusting the date on it.
 
 ## Install
 

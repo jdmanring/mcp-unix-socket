@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The README cited an internal note by filename as the record
+  of its competitive-position search. No reader of this repository can open
+  that path, so the citation was a dead end in a public document: it asked a
+  reader to trust a file they cannot see. The paragraph now carries the
+  one-line command that reproduces the PyPI check, which was run and returns
+  404 for all three candidate names as stated.
+
 - The verification matrix claimed a macOS run had exercised the `None` guard
   in `_bsd_peer_uid`. It could not have: that guard tests the same global
   `peer_uid` selects the branch by, so where `getpeereid` resolves the guard
