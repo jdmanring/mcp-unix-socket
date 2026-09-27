@@ -692,6 +692,29 @@ def test_the_peer_uid_does_not_assume_the_linux_struct_layout(monkeypatch):
     assert _peercred.peer_uid(socket_mod.socket()) == 4242
 
 
+@unix_only
+def test_the_getpeereid_guard_fires_when_the_symbol_is_absent(monkeypatch):
+    """
+    The `None` guard inside `_bsd_peer_uid`, driven directly.
+
+    This guard is unreachable through `peer_uid`, which selects that branch by
+    the same global the guard tests, so no platform and no run of the public
+    path can execute it: on a platform where `getpeereid` resolves the guard
+    is false, and where it does not resolve the branch is never taken. It was
+    therefore uncovered while the verification matrix claimed a macOS run had
+    exercised it, which is the kind of row that reads as a clearance.
+
+    Called directly, so the guard's own line runs and the exception it raises
+    is the one `peer_uid` promises rather than the `TypeError` a bare call
+    would give.
+    """
+    from mcp_unix_socket import PeerCredentialUnavailable, _peercred
+
+    monkeypatch.setattr(_peercred, "_GETPEEREID", None)
+    with pytest.raises(PeerCredentialUnavailable, match="getpeereid is not available"):
+        _peercred._bsd_peer_uid(socket.socket())
+
+
 @pytest.mark.asyncio
 async def test_the_cleanup_socket_guard_asks_the_loop_not_the_helper():
     """

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- The verification matrix claimed a macOS run had exercised the `None` guard
+  in `_bsd_peer_uid`. It could not have: that guard tests the same global
+  `peer_uid` selects the branch by, so where `getpeereid` resolves the guard
+  is false and where it does not the branch is never taken. No platform and no
+  run of the public path reaches it. The guard is now driven by a direct call,
+  whose negative control is the guard's removal, and the matrix row says what
+  it did establish rather than claiming a line it never executed. A row that
+  claims coverage it did not get is worse than one that claims none, because
+  it reads as a clearance.
+
+- The FreeBSD and OpenBSD matrix rows now state what changed since they ran,
+  instead of implying they cover the current tree. Their `_peercred.py` is the
+  file at HEAD but for the guard above, which neither run could reach, so the
+  credentials they establish still hold. Neither was re-run: the one-VM
+  limit is on running domains and a guest was already up.
+
 - The client transport's `auth_token` argument was documented nowhere and
   driven by no test. A server started with `auth_token` refuses a bridge that
   does not send the token as the connection's first line, and the README's own
