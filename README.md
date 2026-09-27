@@ -94,11 +94,14 @@ repositories for `AF_UNIX`, `open_unix_connection` and `start_unix_server`
 returns no file, seven candidate names on PyPI all return 404, and the one
 project found speaking MCP over `AF_UNIX` is a Go multiplexer that dials
 sockets without checking who is at the other end. It is a consumer of servers
-like this one, not an alternative to it. The name check re-runs in one line
-each, and both returned 404 when this was written:
+like this one, not an alternative to it.
+
+The name check re-runs in one line. All seven returned 404 when this was
+written, and the block below checks all seven rather than a sample, since a
+subset returning 404 is not the claim:
 
 ```sh
-for n in mcp-unix-socket mcp-uds mcp-socket; do
+for n in mcp-unix-socket mcp-uds mcp-socket mcp-ipc mcp-unix mcp-socket-transport fastmcp-socket; do
   printf '%s: %s\n' "$n" "$(curl -s -o /dev/null -w '%{http_code}' https://pypi.org/pypi/$n/json)"
 done
 ```

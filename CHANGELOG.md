@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- The README's competitive-position paragraph claimed a name check it did not
+  show. It said seven candidate PyPI names all return 404 and then printed a
+  block checking three, so the block proved a different claim than the
+  sentence made, and a reader who ran it could not tell whether the other four
+  had been checked at all. All seven do return 404, verified by running them;
+  the block now checks all seven, and the sentence says it checks the set
+  rather than a sample. The same paragraph said "both returned 404" about the
+  name check and the code search, which is false for the second: a code search
+  returns no matching file, not a 404. That sentence is gone. The paragraph
+  below the block still gives the command that reproduces the search, so
+  nothing is left asserting a result no reader can re-derive.
+
 - The README opens with a Quick start: a server and a client over one socket,
   in one process so the block runs as written. A reader who arrived already
   convinced previously had to scroll past fifty lines of justification to
