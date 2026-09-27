@@ -63,14 +63,14 @@ with `SessionMessage`; developed against 2.2.0.
 
 **Install from `main`, not from the `v0.1.0` tag.** The tag was cut on
 2026-09-19 and has not moved since, deliberately, because moving a published
-tag costs anyone who already fetched it. More than 40 commits have landed
-under the same `0.1.0` version string since, a third of them in `src/`, and
-they are not cosmetic: the tag predates the connection cap, the OpenBSD
-peer-credential fix, the `cleanup_socket` guard, the single-identity change
-and the client transport. No count is needed to make the point and none is
-given, because the distance grows with every commit while the tag's content
-does not; `git rev-list --count v0.1.0..main`, and the same command plus
-`-- src/`, measure it at any time. Its `serve_unix` still takes `server_name`
+tag costs anyone who already fetched it. Many commits have landed under the
+same `0.1.0` version string since, and they are not cosmetic: the tag predates
+the connection cap, the OpenBSD peer-credential fix, the `cleanup_socket`
+guard, the single-identity change and the client transport. No count is given
+here, because the distance grows with every commit while the tag's content
+does not, so any figure printed in this file is stale by the next commit;
+`git rev-list --count v0.1.0..main`, and the same command plus `-- src/`,
+measure it at any time. Its `serve_unix` still takes `server_name`
 and `server_version`, which this version removed. The unpinned `git+https`
 line above resolves the default branch and is therefore current; pinning to
 the tag is not.

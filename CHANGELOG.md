@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The Install section's warning against the `v0.1.0` tag gave a reader two
+  numbers and both were wrong. It said more than 40 commits had landed since
+  the tag and that a third of them were in `src/`; measured at the parent
+  commit the counts are 61 and 15, so the total understated the distance while
+  the fraction overstated the share of source changes by half. That paragraph
+  had already been corrected for this twice, once by dating the counts and
+  once by removing them, and this is the third time: the figures are gone and
+  the two `git rev-list --count` commands that measure them are named instead.
+
 - Five guards that had never fired under the suite are tested, found by
   reading line coverage rather than test names. The Unix listener's
   connection cap and its validation of a non-positive cap: both are
