@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The client transport's `auth_token` argument was documented nowhere and
+  driven by no test. A server started with `auth_token` refuses a bridge that
+  does not send the token as the connection's first line, and the README's own
+  `socat` recipe sent nothing, so a reader following it against a
+  token-protected server got a refusal reported as the SDK's
+  `ExceptionGroup: unhandled errors in a TaskGroup`, naming no cause. Both
+  client paths now carry the token: `open_local_transport(..., auth_token=...)`
+  in Python, and a `socat` command that prints the token ahead of splicing
+  stdin. The transport's own `auth_token` is covered by a test, whose negative
+  control is the token itself.
+
 - The Install section's warning against the `v0.1.0` tag gave a reader two
   numbers and both were wrong. It said more than 40 commits had landed since
   the tag and that a third of them were in `src/`; measured at the parent

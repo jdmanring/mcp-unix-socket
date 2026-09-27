@@ -211,6 +211,35 @@ The client's lifetime then governs the bridge, not the server: the server
 keeps running, and a second client gets its own `socat` and its own session.
 That is the property stdio cannot give you.
 
+**A server started with `auth_token` needs the token sent before the MCP
+bytes.** The handshake is the connection's first line, so the bridge has to
+write it first and then splice stdin behind it. The `socat` line above sends
+nothing and is refused; this form carries the token:
+
+```sh
+{ printf '%s\n' "$MY_TOKEN"; cat; } | socat - UNIX-CONNECT:/run/user/1000/my-server.sock
+```
+
+As a client configuration, that same shape goes in the command. Read the
+token from the environment rather than inlining it, since a client config is
+often a file other people can read. `"the shared secret"` below is a
+placeholder for the string the server was started with, not a default:
+
+```json
+{
+  "mcpServers": {
+    "my-server": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "{ printf '%s\\n' \"$MY_TOKEN\"; cat; } | socat - UNIX-CONNECT:/run/user/1000/my-server.sock"
+      ],
+      "env": { "MY_TOKEN": "the shared secret" }
+    }
+  }
+}
+```
+
 If the socket is absent, `socat` exits non-zero at once and the client reports
 the server as failed to start, which is the behavior you want. To check a
 server by hand without a client, send the three opening messages. The
@@ -246,12 +275,26 @@ Every `Client` option is still yours, because this is the transport rather than
 a client: `mode`, `read_timeout_seconds` and the callbacks all pass through
 unchanged.
 
+Against a server started with `auth_token`, pass the same secret to the
+transport. The handshake happens as the connection opens, so there is nothing
+for the caller to send first:
+
+```python
+async with Client(open_local_transport(endpoint, auth_token=token)) as client:
+    tools = await client.list_tools()
+```
+
+`open_local_connection` takes the same arguments, and `loopback` on either
+forces or forbids the Windows transport rather than letting the platform
+decide, which is what a test wants.
+
 Use it rather than composing the connection yourself. `max_message_bytes` is
 two independent ceilings, the reader's and the writer's, and they govern
 opposite directions: the reader bounds what the client can receive, the writer
 what it will send. A value applied to one and left default on the other lets a
 frame through that the peer then rejects, and the peer ends the session for it.
-`open_local_transport` applies one value to both.
+`open_local_transport` applies one value to both, and the same reasoning is why
+`open_local_connection` sets it rather than leaving asyncio's 64 KiB default.
 
 ### There is no reconnect
 
@@ -451,7 +494,8 @@ that a failing credential call is refused the same way as a missing one,
 that `serve_unix_forever` writes a server error to stderr under the package's
 prefix and re-raises it, and that an SDK
 `Client` driving this package's own transport completes a large round trip in
-both directions. The Unix-specific ones skip on Windows.
+both directions and completes the token handshake against a server started
+with `auth_token`. The Unix-specific ones skip on Windows.
 
 That is a summary of what the suite covers rather than an inventory of it, and
 it is worth reading as one: it names the behaviors a reader would otherwise
@@ -572,7 +616,7 @@ Everything in `__all__`, so nothing exported here is undocumented.
 
 | Name | What it does |
 |---|---|
-| `open_local_connection(endpoint)` | Connects to a `serve_local` endpoint, whichever transport it landed on. |
+| `open_local_connection(endpoint, ...)` | Connects to a `serve_local` endpoint, whichever transport it landed on. Takes `max_message_bytes`, `auth_token` and `loopback`; returns the raw reader and writer for a caller driving its own transport. |
 | `open_local_transport(endpoint, ...)` | The `mcp.Client` transport for a `serve_local` endpoint, applying one `max_message_bytes` to both directions. |
 | `UDSReadStream`, `UDSWriteStream` | The stream pair the SDK's session is driven with, for a caller wiring its own transport. `UDSReadStream` implements the SDK's `ReadStream` protocol, so `receive()` and `async for` both work and drain the same queue. |
 

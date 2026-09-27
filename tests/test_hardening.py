@@ -1626,3 +1626,45 @@ async def test_a_non_positive_connection_cap_is_refused_on_the_unix_path(tmp_pat
                 serve_unix(build_server(), str(tmp_path / f"cap{bad}.sock"), max_connections=bad),
                 timeout=5,
             )
+
+
+@unix_only
+async def test_the_client_transport_completes_the_token_handshake(tmp_path):
+    """
+    The token reaches the server through the transport, not around it.
+
+    `open_local_connection(..., auth_token=...)` was tested; the same argument
+    on `open_local_transport` was not, and that is the one a caller reaches for,
+    since the README's client example is the transport. A transport that
+    accepted `auth_token` and dropped it connects, is refused by the server for
+    the missing line, and reports it as an SDK `ExceptionGroup` naming nothing,
+    which is the failure the README's Message size section describes for a
+    different cause.
+
+    The negative control is the token itself: with `auth_token` removed from
+    the client call below, the server refuses and this test fails. Verified.
+    """
+    from mcp import Client
+
+    from mcp_unix_socket import open_local_transport
+
+    server = build_server(payload_size=16)
+    path = str(tmp_path / "token-transport.sock")
+    task = asyncio.create_task(serve_unix(server, path, auth_token="s3cret"))
+    try:
+        for _ in range(100):
+            if os.path.exists(path):
+                break
+            await asyncio.sleep(0.05)
+        else:
+            raise AssertionError("the socket was never created")
+
+        async with Client(open_local_transport(path, auth_token="s3cret")) as client:
+            tools = await client.list_tools()
+            assert [t.name for t in tools.tools] == ["big"]
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
