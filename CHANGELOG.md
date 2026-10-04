@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- A client that disconnected before its reply was written produced six ERROR
+  records on the server, one of them a 56-line ExceptionGroup traceback. The
+  write stream reported the dead peer as `ConnectionError`, a type the SDK's
+  dispatcher does not recognize as a closed stream, so the hangup became a
+  handler crash: logged at ERROR, answered with a second write that also
+  failed, and escaping `Server.run`. A health probe that kills its client
+  once it has an answer did this on every probe. `UDSWriteStream.send` now
+  raises `anyio.BrokenResourceError`, which the dispatcher catches around
+  every reply and drops at DEBUG. The read side and the close log the same
+  hangup at DEBUG too: a client leaving with replies unread makes the kernel
+  reset the connection, so the next read raises rather than returning EOF.
+  Measured on four disconnect shapes, from 30 ERROR records per five
+  connections to none. **A caller driving `UDSWriteStream` directly and
+  catching `ConnectionError` from `send` must catch
+  `anyio.BrokenResourceError` instead.** An SDK `Client` sees the same failure
+  as before when the server goes away, measured both ways.
+
 - A connection that closed without sending a request leaked its session task
   and held its slot under `max_connections` for the life of the server. The
   SDK's runner iterates the read stream twice, once to find the opening

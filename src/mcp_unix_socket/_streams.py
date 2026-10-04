@@ -6,6 +6,7 @@ import logging
 from types import TracebackType
 from typing import Self
 
+from anyio import BrokenResourceError
 from mcp.shared.message import SessionMessage
 from mcp.types import JSONRPCMessage
 from pydantic import TypeAdapter
@@ -168,6 +169,11 @@ class UDSReadStream:
         except asyncio.CancelledError:
             # Normal shutdown via __aexit__
             raise
+        except ConnectionError as error:
+            # A peer that closes with replies still unread in its receive
+            # buffer makes the kernel send a reset, so the next read raises
+            # instead of returning b"". Same end of session as EOF.
+            logger.debug("peer disconnected: %s", error)
         except (OSError, RuntimeError):
             logger.exception("unexpected error in UDS read loop")
         finally:
@@ -295,6 +301,11 @@ class UDSWriteStream:
             # UDSReadStream.aclose.
             if _our_cancellation_is_pending():
                 raise
+        except ConnectionError as e:
+            # The peer left first, so the close flushed into a dead socket.
+            # That is the ordinary end of a session whose client did not wait
+            # for the last reply, not a fault here.
+            logger.debug("peer gone at close: %s", e)
         except (OSError, RuntimeError) as e:
             logger.error("error closing UDS write stream: %s", e)
 
@@ -315,12 +326,20 @@ class UDSWriteStream:
         """
         Serializes the SessionMessage to JSON and writes it to the socket.
 
-        Raises ValueError if the frame exceeds `max_message_bytes` and
-        ConnectionError if the write itself fails. The split is deliberate:
-        an oversized frame is the caller asking for something the transport
-        will not do, and the connection is still usable afterwards, while a
-        ConnectionError means the peer is gone. A caller that handles only
-        one of the two will see the other propagate.
+        Raises ValueError if the frame exceeds `max_message_bytes`, and
+        `anyio.BrokenResourceError` if the peer has gone. The split is
+        deliberate: an oversized frame is the caller asking for something the
+        transport will not do, and the connection is still usable afterwards,
+        while a broken resource means there is no one left to write to.
+
+        The broken-resource type is the SDK's, not ours. Its dispatcher catches
+        exactly that type around every response it writes and drops the reply
+        at DEBUG, which is the right outcome for a client that left before
+        reading. Raised as `ConnectionError` instead, the same hangup was a
+        handler crash: logged at ERROR, answered with a second write that also
+        failed, and escaping `Server.run` as an ExceptionGroup. A client that
+        kills its connection the moment it has its answer made that happen on
+        every connection.
         """
         try:
             # `SessionMessage.message` is the dataclass's only required field
@@ -346,6 +365,11 @@ class UDSWriteStream:
 
             self._writer.write(payload)
             await self._writer.drain()
+        except ConnectionError as e:
+            # BrokenPipeError and ConnectionResetError: the peer closed. Not a
+            # fault in this process, so not an ERROR in its log.
+            logger.debug("peer disconnected before a write: %s", e)
+            raise BrokenResourceError("UDS peer disconnected") from e
         except (OSError, RuntimeError, AttributeError) as e:
             logger.error("failed to send MCP message: %s", e)
             raise ConnectionError(f"UDS write failure: {e}") from e

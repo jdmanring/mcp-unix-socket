@@ -372,6 +372,109 @@ async def test_both_protocol_eras_report_the_servers_own_identity(tmp_path):
     assert legacy["version"] == modern["version"] == "7.8.9", (legacy, modern)
 
 
+_INITIALIZE = {
+    "jsonrpc": "2.0", "id": 1, "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "probe", "version": "1"},
+    },
+}
+
+
+def _hang_up(socket_path: str, shape: str) -> None:
+    """
+    One client connection that leaves before the server is done with it.
+
+    Blocking and run in a thread, so the server's loop keeps serving while the
+    client sleeps. Each shape reaches a different place in the transport:
+
+    - `reset`: SO_LINGER 0 turns the close into a reset, so the server's
+      `drain()` raises `Connection lost` mid-reply.
+    - `close`: an ordinary close straight after the request, before the reply
+      is written; the reply then hits a closed peer.
+    - `unread`: the client sends three messages and leaves with the replies
+      sitting unread in its buffer, which makes the kernel reset the
+      connection and the server's *read* raise rather than return EOF. This
+      is the shape of a probe that kills its child once it has an answer.
+    """
+    import socket
+    import struct
+    import time
+
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(socket_path)
+    if shape == "reset":
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    s.sendall((json.dumps(_INITIALIZE) + "\n").encode())
+    if shape == "unread":
+        s.sendall(
+            b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n'
+            b'{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n'
+        )
+        time.sleep(0.3)
+    s.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shape", ["reset", "close", "unread"])
+async def test_a_client_that_hangs_up_mid_request_is_not_an_error(tmp_path, caplog, shape):
+    """
+    A client leaving early ends its session quietly and the listener stays up.
+
+    Before this held, one early hangup produced six ERROR records, one of
+    them a 56-line ExceptionGroup traceback: the write stream reported the
+    dead peer as `ConnectionError`, which the SDK's dispatcher does not
+    recognise as a closed stream, so the hangup became a handler crash that
+    escaped `Server.run`. A health probe that disconnects as soon as it has
+    an answer made that happen on every probe.
+
+    The assertion is on the record level, not on the absence of an
+    exception, because the listener already caught the escaping group: the
+    failure was the log, and the log is what is tested. Followed by a
+    successful session on the same listener, so a fix that silenced the log
+    by breaking the server would not pass.
+    """
+    socket_path = str(tmp_path / f"hangup-{shape}.sock")
+    task = asyncio.create_task(serve_unix(build_server(), socket_path))
+    for _ in range(100):
+        if os.path.exists(socket_path):
+            break
+        await asyncio.sleep(0.05)
+
+    try:
+        with caplog.at_level(logging.DEBUG):
+            for _ in range(3):
+                await asyncio.to_thread(_hang_up, socket_path, shape)
+            # Let the server finish writing into the dead connections.
+            await asyncio.sleep(0.3)
+
+            errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+            assert not errors, "\n".join(
+                f"{r.name}: {r.getMessage().splitlines()[0]}" for r in errors
+            )
+            # Not a vacuous pass: the hangup path ran and was logged where
+            # it belongs.
+            assert any(
+                r.levelno == logging.DEBUG
+                and r.name in ("mcp_unix_socket", "mcp.shared.jsonrpc_dispatcher")
+                and ("disconnect" in r.getMessage() or "peer gone" in r.getMessage()
+                     or "dropped result" in r.getMessage())
+                for r in caplog.records
+            ), "no hangup was observed; the test did not exercise the path"
+
+        assert not task.done(), "the listener stopped"
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        await _send(writer, _INITIALIZE)
+        assert "result" in await _recv(reader)
+        writer.close()
+        await writer.wait_closed()
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("payload", [b"", b"{\n", b"\n"])
 async def test_a_connection_that_never_sends_a_request_does_not_leak_its_session(

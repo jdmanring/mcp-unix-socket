@@ -771,6 +771,16 @@ so a host application's handlers and levels are left alone. Nothing is emitted
 above DEBUG on a healthy connection; a refused peer logs a warning naming both
 uids, and a failed session logs an error with the traceback.
 
+A client that disconnects before its reply is written is a healthy connection
+for this purpose. Health probes do it routinely, killing the client as soon as
+they have an answer, and the hangup is logged at DEBUG wherever it surfaces: a
+write into the closed socket, a read that sees the reset, the close.
+
+`UDSWriteStream.send` raises `anyio.BrokenResourceError` when the peer has
+gone, because that is the type the SDK's dispatcher recognizes as a closed
+stream and drops the reply for. A caller driving the stream directly should
+catch that type.
+
 ## License
 
 Apache-2.0, matching the project this transport was extracted from.
