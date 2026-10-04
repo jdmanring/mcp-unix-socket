@@ -47,6 +47,15 @@ class UDSReadStream:
         self._reader = reader
         self._queue: asyncio.Queue[SessionMessage | None] = asyncio.Queue(maxsize=100)
         self._read_task: asyncio.Task | None = None
+        # End of stream is a state, not an event. The queue carries one
+        # `None` sentinel and the first reader to take it consumes it, while
+        # the SDK's runner iterates this stream twice: once to find the
+        # opening request, then again to relay the rest. A connection that
+        # closed before sending a request ended the first iteration and left
+        # the second waiting on an empty queue forever, so every such
+        # connection leaked its session task and held a slot under
+        # `max_connections`. `anyio`'s own streams keep raising at the end.
+        self._ended = False
 
     async def __aenter__(self) -> Self:
         """Start the background read loop upon entering the context, ensuring it only runs once."""
@@ -203,9 +212,18 @@ class UDSReadStream:
         """
         return self
 
+    async def _next(self) -> SessionMessage | None:
+        """The next message, or None at end of stream and on every call after."""
+        if self._ended:
+            return None
+        item = await self._queue.get()
+        if item is None:
+            self._ended = True
+        return item
+
     async def __anext__(self) -> SessionMessage:
         """Implementation for compatibility with older async iterator patterns."""
-        item = await self._queue.get()
+        item = await self._next()
         if item is None:
             raise StopAsyncIteration
         return item
@@ -230,7 +248,7 @@ class UDSReadStream:
         """
         from anyio import EndOfStream
 
-        item = await self._queue.get()
+        item = await self._next()
         if item is None:
             raise EndOfStream
         return item

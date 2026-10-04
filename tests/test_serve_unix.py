@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -369,3 +370,54 @@ async def test_both_protocol_eras_report_the_servers_own_identity(tmp_path):
     # An empty version is the SDK's "unversioned server" reading, and it is
     # what the modern era reported while the legacy one reported 0.1.0.
     assert legacy["version"] == modern["version"] == "7.8.9", (legacy, modern)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [b"", b"{\n", b"\n"])
+async def test_a_connection_that_never_sends_a_request_does_not_leak_its_session(
+    tmp_path, payload
+):
+    """
+    A connect-and-close with no request leaves no task behind.
+
+    The SDK's runner iterates the read stream twice: once to find the opening
+    request, then again to relay everything after it. The stream ended with a
+    single sentinel, which the first iteration consumed, so the second waited
+    on an empty queue for good. Every connection that closed before a request
+    (a liveness check, a probe that gave up, this package's own stale-socket
+    probe from a second instance) left its session task running and its slot
+    under `max_connections` taken, until enough of them refused real clients.
+    Twenty such connections left forty tasks.
+    """
+    import socket
+
+    socket_path = str(tmp_path / "leak.sock")
+    task = asyncio.create_task(serve_unix(build_server(), socket_path))
+    for _ in range(100):
+        if os.path.exists(socket_path):
+            break
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(0.1)
+
+    def connect_and_close() -> None:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(socket_path)
+        if payload:
+            s.sendall(payload)
+        s.close()
+
+    try:
+        baseline = set(asyncio.all_tasks())
+        for _ in range(5):
+            await asyncio.to_thread(connect_and_close)
+        # Long enough for a session to start and end; a leaked one never does.
+        for _ in range(50):
+            leaked = set(asyncio.all_tasks()) - baseline
+            if not leaked:
+                break
+            await asyncio.sleep(0.05)
+        assert not leaked, sorted(t.get_name() for t in leaked)
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task

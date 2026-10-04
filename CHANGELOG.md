@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- A connection that closed without sending a request leaked its session task
+  and held its slot under `max_connections` for the life of the server. The
+  SDK's runner iterates the read stream twice, once to find the opening
+  request and again to relay the rest; the stream ended with a single
+  sentinel, the first iteration consumed it, and the second waited on an
+  empty queue for good. Twenty connect-and-close cycles left forty tasks
+  running. Enough of them would have refused real clients at the cap. End of
+  stream is now a state the stream keeps, so every later iteration ends too,
+  as `anyio`'s own streams do.
+
 - The README's competitive-position paragraph claimed a name check it did not
   show. It said seven candidate PyPI names all return 404 and then printed a
   block checking three, so the block proved a different claim than the
