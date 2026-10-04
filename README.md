@@ -774,7 +774,10 @@ uids, and a failed session logs an error with the traceback.
 A client that disconnects before its reply is written is a healthy connection
 for this purpose. Health probes do it routinely, killing the client as soon as
 they have an answer, and the hangup is logged at DEBUG wherever it surfaces: a
-write into the closed socket, a read that sees the reset, the close.
+write into the closed socket, a read that sees the reset, the close. A client
+framing with `Content-Length` headers, as the Language Server Protocol does,
+gets one warning naming the framing this transport expects and the session
+ends, rather than a decode error per frame.
 
 `UDSWriteStream.send` raises `anyio.BrokenResourceError` when the peer has
 gone, because that is the type the SDK's dispatcher recognizes as a closed

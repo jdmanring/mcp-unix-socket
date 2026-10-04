@@ -29,6 +29,12 @@
   stream is now a state the stream keeps, so every later iteration ends too,
   as `anyio`'s own streams do.
 
+- A client framing with `Content-Length` headers, as LSP does, got one
+  `failed to deserialize` error per frame and no answer: each body was glued
+  to the next header, so no line ever decoded. The header is now recognized
+  and the session ends with one warning naming the newline-delimited framing
+  this transport expects.
+
 - The README's competitive-position paragraph claimed a name check it did not
   show. It said seven candidate PyPI names all return 404 and then printed a
   block checking three, so the block proved a different claim than the

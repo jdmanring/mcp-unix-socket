@@ -145,6 +145,18 @@ class UDSReadStream:
                     # keepalive must not walk the session toward the
                     # ten-failure cutoff below.
                     continue
+                if line[:15].lower() == b"content-length:":
+                    # A client framing as LSP does. Every frame after this
+                    # header is a body glued to the next header, so decoding
+                    # on would log one meaningless JSON error per message and
+                    # never answer. One line naming the mismatch is the useful
+                    # report.
+                    logger.warning(
+                        "peer sent a Content-Length header; this transport "
+                        "expects newline-delimited JSON-RPC, one message per "
+                        "line, as the stdio binding does. Ending session."
+                    )
+                    break
 
                 try:
                     # Decode and parse the JSON wire format

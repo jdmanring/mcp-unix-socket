@@ -476,6 +476,46 @@ async def test_a_client_that_hangs_up_mid_request_is_not_an_error(tmp_path, capl
 
 
 @pytest.mark.asyncio
+async def test_content_length_framing_is_named_once_not_decoded(tmp_path, caplog):
+    """
+    A client framing as LSP gets one line naming the mismatch.
+
+    Newline-delimited JSON-RPC is the only framing here. A `Content-Length`
+    header read as a frame failed to decode, and so did every body after it,
+    which glued to the next header; the log showed `Expecting value` and
+    `Extra data` errors that never said what was wrong, and the client was
+    never answered.
+    """
+    socket_path = str(tmp_path / "lsp.sock")
+    task = asyncio.create_task(serve_unix(build_server(), socket_path))
+    for _ in range(100):
+        if os.path.exists(socket_path):
+            break
+        await asyncio.sleep(0.05)
+
+    try:
+        with caplog.at_level(logging.DEBUG, logger="mcp_unix_socket"):
+            reader, writer = await asyncio.open_unix_connection(socket_path)
+            body = json.dumps(_INITIALIZE).encode()
+            writer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+            await writer.drain()
+            # The server ends the session rather than waiting for more.
+            assert await asyncio.wait_for(reader.read(), timeout=10) == b""
+            writer.close()
+            await writer.wait_closed()
+
+        ours = [r for r in caplog.records if r.name == "mcp_unix_socket"]
+        named = [r for r in ours if "Content-Length" in r.getMessage()]
+        assert len(named) == 1, [r.getMessage() for r in ours]
+        assert "newline-delimited" in named[0].getMessage()
+        assert not any("deserialize" in r.getMessage() for r in ours)
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("payload", [b"", b"{\n", b"\n"])
 async def test_a_connection_that_never_sends_a_request_does_not_leak_its_session(
     tmp_path, payload
