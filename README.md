@@ -551,7 +551,13 @@ of zero or less is refused by both rather than read as unlimited, that closing t
 stream returns even with a full queue, that `receive()` drains the same queue
 as iteration and ends it the way the protocol does, that ten consecutive
 malformed frames end the session while nine followed by a good one do not,
-that a failing credential call is refused the same way as a missing one,
+that a client which hangs up mid-reply is dropped at DEBUG across four
+disconnect shapes rather than logged as a handler crash, that a connection
+which closes before sending a request ends rather than holding its session
+task and a slot under the cap, that a client framing with `Content-Length`
+gets one warning naming the framing this transport expects rather than a
+decode error per frame, that a failing credential call is refused the same
+way as a missing one,
 that `serve_unix_forever` writes a server error to stderr under the package's
 prefix and re-raises it, and that an SDK
 `Client` driving this package's own transport completes a large round trip in
@@ -574,9 +580,16 @@ Python versions plus the guests in the verification fleet for platform code.
 Each platform's transport was also run outside CI, on the platform itself,
 because the parts that differ are the parts a Linux run cannot reach.
 
+Every row below predates the three stream-contract commits, `f82e63d`,
+`4a81827` and `b2b87a4`, which changed `_streams.py` after each of these runs.
+What each row establishes is about that platform's credential and path code,
+which those commits do not touch, so the findings hold; the pass counts and the
+commit each names are the tree the run saw, not this one. The stream fixes are
+covered by name on Linux, and no guest has been re-run against them.
+
 | platform | verified on | what it establishes |
 | --- | --- | --- |
-| Linux | 6.18 / 7.2, CPython 3.13 | `SO_PEERCRED` |
+| Linux | 6.18 / 7.2, CPython 3.13, `b2b87a4` | `SO_PEERCRED`, and the three stream-contract fixes |
 | macOS | 26.5.2, x86_64, CPython 3.12, re-run 2026-09-26 at `ff300d3` | `getpeereid(2)` through ctypes, and both client-transport tests passing by name. Not the `None` guard in `_bsd_peer_uid`: it tests the same global `peer_uid` selects that branch by, so this run could not reach it and neither can any other. It is covered by a direct call in `tests/test_hardening.py`, whose negative control is the guard's removal. 48 passed, 5 skipped: the Windows-only `icacls` test, the Linux-only `SO_PEERCRED` test, the `cleanup_socket` guard, and the two `test_stands_alone` scans, which skip when `git ls-files` cannot list the tree |
 | FreeBSD | 15.1-RELEASE-p1, amd64, CPython 3.12, re-run 2026-09-20 at `8ba6566` | `getpeereid(2)` returning the right uid, `sun_path` at the boundary (a 103-byte path binds, 104 raises), the full suite (38 passed, 5 skipped). The peer-credential code it ran differs from HEAD by one guard on a branch that run could not reach, so what it establishes is unchanged |
 | OpenBSD | 7.9, amd64, CPython 3.13, re-run 2026-09-20 at `e4857bf` | `getpeereid(2)`; two defects only this platform showed. `SO_PEERCRED` is laid out as OpenBSD's `struct sockpeercred`, so reading it the Linux way returned the gid as the uid and refused a uid 2 / gid 5 account its own connection. And `asyncio.start_unix_server` here does not name `cleanup_socket` while the loop does, so the guard that tested the helper left the default on and unlinked an inherited socket's path. Full suite 34 passed, 3 skipped |
