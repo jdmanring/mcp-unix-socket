@@ -394,9 +394,12 @@ def _hang_up(socket_path: str, shape: str) -> None:
     - `close`: an ordinary close straight after the request, before the reply
       is written; the reply then hits a closed peer.
     - `unread`: the client sends three messages and leaves with the replies
-      sitting unread in its buffer, which makes the kernel reset the
-      connection and the server's *read* raise rather than return EOF. This
-      is the shape of a probe that kills its child once it has an answer.
+      sitting unread in its buffer. On Linux the kernel answers that with a
+      reset, so the server's *read* raises rather than returning EOF; this is
+      the shape of a probe that kills its child once it has an answer.
+      FreeBSD 15.1 answers the same close with a clean EOF, on AF_UNIX and on
+      TCP, so no reset reaches the server and the shape exercises nothing
+      there. See `_UNREAD_CLOSE_IS_EOF` below.
     """
     import socket
     import struct
@@ -416,8 +419,19 @@ def _hang_up(socket_path: str, shape: str) -> None:
     s.close()
 
 
+# Platforms measured to answer a close with unread receive data with a clean
+# EOF instead of a reset. There the `unread` shape reaches no hangup path, so
+# it is dropped rather than left to fail its own reached-the-path assertion.
+# Listed by measurement, not by guess: a platform not named here keeps the
+# shape, and a run there says which way it goes.
+_UNREAD_CLOSE_IS_EOF = ("freebsd",)
+_SHAPES = ["reset", "close"] + (
+    [] if sys.platform.startswith(_UNREAD_CLOSE_IS_EOF) else ["unread"]
+)
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("shape", ["reset", "close", "unread"])
+@pytest.mark.parametrize("shape", _SHAPES)
 async def test_a_client_that_hangs_up_mid_request_is_not_an_error(tmp_path, caplog, shape):
     """
     A client leaving early ends its session quietly and the listener stays up.

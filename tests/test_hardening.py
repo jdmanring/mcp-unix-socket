@@ -1722,8 +1722,10 @@ def _hang_up_over_loopback(endpoint: str, shape: str) -> None:
       reply is written into a dead socket, which is the write-side path.
       Resetting any earlier does not get there on Windows: an arriving RST
       discards unread receive data, so the server never reads the token.
-    - `unread`: the client leaves with replies unread in its buffer, which
-      makes the server's *read* raise rather than return EOF.
+    - `unread`: the client leaves with replies unread in its buffer. On Linux
+      that makes the server's *read* raise rather than return EOF; FreeBSD 15.1
+      answers the same close with a clean EOF, so the shape is skipped where
+      the premise does not hold (see `_LOOPBACK_HANGUP_SHAPES` below).
     """
     import struct
     import time
@@ -1759,10 +1761,18 @@ def _hang_up_over_loopback(endpoint: str, shape: str) -> None:
     s.close()
 
 
-@pytest.mark.parametrize(
-    ("shape", "path_reached"),
-    [("mid-call", "peer disconnected before a write"), ("unread", "peer disconnected:")],
+# See `_UNREAD_CLOSE_IS_EOF` in tests/test_serve_unix.py: FreeBSD returns a
+# clean EOF for a close with unread receive data, so `unread` reaches no
+# hangup path there and is dropped rather than left to fail its own
+# reached-the-path assertion.
+_LOOPBACK_HANGUP_SHAPES = [("mid-call", "peer disconnected before a write")] + (
+    []
+    if sys.platform.startswith(("freebsd",))
+    else [("unread", "peer disconnected:")]
 )
+
+
+@pytest.mark.parametrize(("shape", "path_reached"), _LOOPBACK_HANGUP_SHAPES)
 async def test_a_loopback_client_that_hangs_up_is_not_an_error(
     tmp_path, caplog, shape, path_reached
 ):
