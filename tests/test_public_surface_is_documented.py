@@ -11,7 +11,10 @@ is right, only that the name is mentioned somewhere, which is enough to stop a
 new export from shipping silently.
 """
 
+import sys
 from pathlib import Path
+
+import pytest
 
 import mcp_unix_socket
 
@@ -125,6 +128,9 @@ def test_every_number_documented_in_prose_matches_the_code():
     assert f"`{DEFAULT_MAX_CONNECTIONS}` where the platform has no descriptor" in cap_row
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the quick start serves over a Unix domain socket"
+)
 def test_the_quick_start_block_runs():
     """
     The Quick start block is executed, not merely parsed.
@@ -157,7 +163,7 @@ def test_the_quick_start_block_runs():
     with tempfile.TemporaryDirectory() as tmp:
         path = str(Path(tmp) / "quick.sock")
         source = code.replace('"/run/user/1000/my-server.sock"', repr(path))
-        assert path in source, (
+        assert repr(path) in source, (
             "the socket path in the quick start changed; this test no longer redirects it"
         )
 

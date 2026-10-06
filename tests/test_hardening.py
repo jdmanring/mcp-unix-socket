@@ -1205,6 +1205,7 @@ async def test_receive_ends_the_stream_the_way_the_protocol_does():
         await stream2.aclose()
 
 
+@unix_only
 async def test_a_connection_from_another_uid_is_refused(tmp_path, monkeypatch):
     """
     The refusal itself, which no test exercised.
@@ -1266,6 +1267,7 @@ async def test_a_connection_from_another_uid_is_refused(tmp_path, monkeypatch):
             pass
 
 
+@unix_only
 async def test_a_socket_with_no_credential_is_refused(tmp_path, monkeypatch):
     """
     A check that cannot run has not passed.
@@ -1323,6 +1325,7 @@ async def test_a_socket_with_no_credential_is_refused(tmp_path, monkeypatch):
             pass
 
 
+@unix_only
 async def test_serve_local_serves_over_the_unix_socket_on_posix(tmp_path):
     """
     `serve_local`'s POSIX branch, which nothing exercised.
@@ -1409,6 +1412,7 @@ async def test_serve_local_serves_over_the_unix_socket_on_posix(tmp_path):
             pass
 
 
+@unix_only
 async def test_a_malformed_frame_never_ends_the_session_by_itself(tmp_path):
     """
     Framing fuzzing: the reader must survive garbage and stay parseable.
@@ -1693,14 +1697,33 @@ async def test_the_client_transport_completes_the_token_handshake(tmp_path):
             pass
 
 
+def _slow_call_server() -> Server:
+    """A server whose tool answers late, so a reply can outlive its client."""
+    server = Server("slow")
+
+    async def handle_call_tool(_req, _params):
+        await asyncio.sleep(0.5)
+        return types.CallToolResult(content=[types.TextContent(type="text", text="late")])
+
+    server.add_request_handler("tools/call", types.CallToolRequestParams, handle_call_tool)
+    return server
+
+
 def _hang_up_over_loopback(endpoint: str, shape: str) -> None:
     """
     One authenticated loopback client that leaves before the server is done.
 
-    The same three shapes `test_serve_unix.py` drives over AF_UNIX, here over
-    TCP, because Windows has only this transport and reports a dead peer
-    through its own exceptions. Blocking and run in a thread so the server's
-    loop keeps serving.
+    Blocking and run in a thread so the server's loop keeps serving. Each
+    shape reaches one side of the transport, on Linux and on Windows alike:
+
+    - `mid-call`: the client waits for the initialize reply, so the server
+      has consumed everything sent so far, then sends a call to the slow
+      tool and resets the connection while the handler sleeps. The late
+      reply is written into a dead socket, which is the write-side path.
+      Resetting any earlier does not get there on Windows: an arriving RST
+      discards unread receive data, so the server never reads the token.
+    - `unread`: the client leaves with replies unread in its buffer, which
+      makes the server's *read* raise rather than return EOF.
     """
     import struct
     import time
@@ -1708,18 +1731,26 @@ def _hang_up_over_loopback(endpoint: str, shape: str) -> None:
     port = int(Path(f"{endpoint}.port").read_text(encoding="utf-8").strip())
     token = Path(f"{endpoint}.token").read_text(encoding="utf-8").strip()
     s = socket.create_connection(("127.0.0.1", port))
-    if shape == "reset":
-        # struct linger is two u_shorts on Windows and two ints elsewhere.
-        s.setsockopt(
-            socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("HH" if IS_WINDOWS else "ii", 1, 0)
-        )
     initialize = {
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": "2025-06-18", "capabilities": {},
                    "clientInfo": {"name": "probe", "version": "1"}},
     }
     s.sendall(token.encode() + b"\n" + json.dumps(initialize).encode() + b"\n")
-    if shape == "unread":
+    if shape == "mid-call":
+        s.makefile("rb").readline()
+        call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": "slow", "arguments": {}}}
+        s.sendall(
+            b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n'
+            + json.dumps(call).encode() + b"\n"
+        )
+        time.sleep(0.2)
+        # struct linger is two u_shorts on Windows and two ints elsewhere.
+        s.setsockopt(
+            socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("HH" if IS_WINDOWS else "ii", 1, 0)
+        )
+    else:
         s.sendall(
             b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n'
             b'{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n'
@@ -1728,27 +1759,33 @@ def _hang_up_over_loopback(endpoint: str, shape: str) -> None:
     s.close()
 
 
-@pytest.mark.parametrize("shape", ["reset", "unread"])
-async def test_a_loopback_client_that_hangs_up_is_not_an_error(tmp_path, caplog, shape):
+@pytest.mark.parametrize(
+    ("shape", "path_reached"),
+    [("mid-call", "peer disconnected before a write"), ("unread", "peer disconnected:")],
+)
+async def test_a_loopback_client_that_hangs_up_is_not_an_error(
+    tmp_path, caplog, shape, path_reached
+):
     """
     The hangup fix holds on the transport Windows runs.
 
     The write stream turns a dead peer into `anyio.BrokenResourceError`, the
-    one type the SDK's dispatcher drops quietly, but only for exceptions that
-    are `ConnectionError`. Its Unix-socket test skips on Windows, where the
-    Proactor loop is free to report the same hangup another way, so this
-    drives it over loopback, which runs everywhere.
+    one type the SDK's dispatcher drops quietly. Its Unix-socket test skips on
+    Windows, where the Proactor loop reports a dead peer as `WinError 64`, so
+    this drives the same fix over loopback, which runs everywhere.
 
-    The Unix test's `close` shape is absent on purpose: over TCP the reply to
-    a peer that sent FIN lands in the kernel buffer without error, so that
-    shape reaches no hangup path and would pass with the fix removed.
+    Each shape asserts the record of the path it exists to reach, because a
+    shape that reaches none passes with the fix removed. Two were measured to
+    do exactly that: the Unix test's `close`, since over TCP a reply to a peer
+    that sent FIN lands in the kernel buffer without error, and a reset sent
+    with the request, which Windows refuses at the token check.
     """
     import logging
 
     from mcp_unix_socket import serve_loopback
 
     endpoint = str(tmp_path / f"hangup-{shape}")
-    task = asyncio.create_task(serve_loopback(build_server(), endpoint))
+    task = asyncio.create_task(serve_loopback(_slow_call_server(), endpoint))
     try:
         for _ in range(100):
             await asyncio.sleep(0.05)
@@ -1757,19 +1794,17 @@ async def test_a_loopback_client_that_hangs_up_is_not_an_error(tmp_path, caplog,
         with caplog.at_level(logging.DEBUG):
             for _ in range(3):
                 await asyncio.to_thread(_hang_up_over_loopback, endpoint, shape)
-            await asyncio.sleep(0.3)
+            await asyncio.sleep(1.0)
 
             errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
             assert not errors, "\n".join(
                 f"{r.name}: {r.getMessage().splitlines()[0]}" for r in errors
             )
-            assert any(
-                r.levelno == logging.DEBUG
-                and r.name in ("mcp_unix_socket", "mcp.shared.jsonrpc_dispatcher")
-                and ("disconnect" in r.getMessage() or "peer gone" in r.getMessage()
-                     or "dropped result" in r.getMessage())
-                for r in caplog.records
-            ), "no hangup was observed; the test did not exercise the path"
+            ours = [r.getMessage() for r in caplog.records if r.name == "mcp_unix_socket"]
+            assert any(m.startswith(path_reached) for m in ours), (
+                f"{shape} did not reach its path; the test exercised nothing:\n"
+                + "\n".join(ours)
+            )
 
         assert not task.done(), "the listener stopped"
         reader, writer = await open_local_connection(endpoint, loopback=True)
