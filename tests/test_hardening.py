@@ -1691,3 +1691,93 @@ async def test_the_client_transport_completes_the_token_handshake(tmp_path):
             await task
         except asyncio.CancelledError:
             pass
+
+
+def _hang_up_over_loopback(endpoint: str, shape: str) -> None:
+    """
+    One authenticated loopback client that leaves before the server is done.
+
+    The same three shapes `test_serve_unix.py` drives over AF_UNIX, here over
+    TCP, because Windows has only this transport and reports a dead peer
+    through its own exceptions. Blocking and run in a thread so the server's
+    loop keeps serving.
+    """
+    import struct
+    import time
+
+    port = int(Path(f"{endpoint}.port").read_text(encoding="utf-8").strip())
+    token = Path(f"{endpoint}.token").read_text(encoding="utf-8").strip()
+    s = socket.create_connection(("127.0.0.1", port))
+    if shape == "reset":
+        # struct linger is two u_shorts on Windows and two ints elsewhere.
+        s.setsockopt(
+            socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("HH" if IS_WINDOWS else "ii", 1, 0)
+        )
+    initialize = {
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                   "clientInfo": {"name": "probe", "version": "1"}},
+    }
+    s.sendall(token.encode() + b"\n" + json.dumps(initialize).encode() + b"\n")
+    if shape == "unread":
+        s.sendall(
+            b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n'
+            b'{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n'
+        )
+        time.sleep(0.3)
+    s.close()
+
+
+@pytest.mark.parametrize("shape", ["reset", "unread"])
+async def test_a_loopback_client_that_hangs_up_is_not_an_error(tmp_path, caplog, shape):
+    """
+    The hangup fix holds on the transport Windows runs.
+
+    The write stream turns a dead peer into `anyio.BrokenResourceError`, the
+    one type the SDK's dispatcher drops quietly, but only for exceptions that
+    are `ConnectionError`. Its Unix-socket test skips on Windows, where the
+    Proactor loop is free to report the same hangup another way, so this
+    drives it over loopback, which runs everywhere.
+
+    The Unix test's `close` shape is absent on purpose: over TCP the reply to
+    a peer that sent FIN lands in the kernel buffer without error, so that
+    shape reaches no hangup path and would pass with the fix removed.
+    """
+    import logging
+
+    from mcp_unix_socket import serve_loopback
+
+    endpoint = str(tmp_path / f"hangup-{shape}")
+    task = asyncio.create_task(serve_loopback(build_server(), endpoint))
+    try:
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if os.path.exists(f"{endpoint}.port"):
+                break
+        with caplog.at_level(logging.DEBUG):
+            for _ in range(3):
+                await asyncio.to_thread(_hang_up_over_loopback, endpoint, shape)
+            await asyncio.sleep(0.3)
+
+            errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+            assert not errors, "\n".join(
+                f"{r.name}: {r.getMessage().splitlines()[0]}" for r in errors
+            )
+            assert any(
+                r.levelno == logging.DEBUG
+                and r.name in ("mcp_unix_socket", "mcp.shared.jsonrpc_dispatcher")
+                and ("disconnect" in r.getMessage() or "peer gone" in r.getMessage()
+                     or "dropped result" in r.getMessage())
+                for r in caplog.records
+            ), "no hangup was observed; the test did not exercise the path"
+
+        assert not task.done(), "the listener stopped"
+        reader, writer = await open_local_connection(endpoint, loopback=True)
+        assert "result" in await handshake(reader, writer)
+        writer.close()
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass

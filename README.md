@@ -551,8 +551,9 @@ of zero or less is refused by both rather than read as unlimited, that closing t
 stream returns even with a full queue, that `receive()` drains the same queue
 as iteration and ends it the way the protocol does, that ten consecutive
 malformed frames end the session while nine followed by a good one do not,
-that a client which hangs up mid-reply is dropped at DEBUG across four
-disconnect shapes rather than logged as a handler crash, that a connection
+that a client which hangs up mid-reply is dropped at DEBUG rather than logged
+as a handler crash, in three disconnect shapes over a Unix socket and the two
+of them that reach a dead peer over loopback, that a connection
 which closes before sending a request ends rather than holding its session
 task and a slot under the cap, that a client framing with `Content-Length`
 gets one warning naming the framing this transport expects rather than a
