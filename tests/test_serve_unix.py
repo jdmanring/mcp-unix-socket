@@ -397,9 +397,9 @@ def _hang_up(socket_path: str, shape: str) -> None:
       sitting unread in its buffer. On Linux the kernel answers that with a
       reset, so the server's *read* raises rather than returning EOF; this is
       the shape of a probe that kills its child once it has an answer.
-      FreeBSD 15.1 answers the same close with a clean EOF, on AF_UNIX and on
-      TCP, so no reset reaches the server and the shape exercises nothing
-      there. See `_UNREAD_CLOSE_IS_EOF` below.
+      FreeBSD 15.1, OpenBSD 7.9 and macOS 26 answer the same AF_UNIX close
+      with a clean EOF, so no reset reaches the server and the shape
+      exercises nothing there. See `_UNREAD_CLOSE_IS_EOF` below.
     """
     import socket
     import struct
@@ -419,12 +419,13 @@ def _hang_up(socket_path: str, shape: str) -> None:
     s.close()
 
 
-# Platforms measured to answer a close with unread receive data with a clean
-# EOF instead of a reset. There the `unread` shape reaches no hangup path, so
-# it is dropped rather than left to fail its own reached-the-path assertion.
-# Listed by measurement, not by guess: a platform not named here keeps the
-# shape, and a run there says which way it goes.
-_UNREAD_CLOSE_IS_EOF = ("freebsd",)
+# Platforms measured to answer an AF_UNIX close with unread receive data with
+# a clean EOF instead of a reset (FreeBSD 15.1, OpenBSD 7.9, macOS 26). There
+# the `unread` shape reaches no hangup path, so it is dropped rather than left
+# to fail its own reached-the-path assertion. Listed by measurement, not by
+# guess: a platform not named here keeps the shape, and a run there says which
+# way it goes. TCP is a separate property; see tests/test_hardening.py.
+_UNREAD_CLOSE_IS_EOF = ("freebsd", "openbsd", "darwin")
 _SHAPES = ["reset", "close"] + (
     [] if sys.platform.startswith(_UNREAD_CLOSE_IS_EOF) else ["unread"]
 )

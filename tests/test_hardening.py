@@ -1722,10 +1722,11 @@ def _hang_up_over_loopback(endpoint: str, shape: str) -> None:
       reply is written into a dead socket, which is the write-side path.
       Resetting any earlier does not get there on Windows: an arriving RST
       discards unread receive data, so the server never reads the token.
-    - `unread`: the client leaves with replies unread in its buffer. On Linux
-      that makes the server's *read* raise rather than return EOF; FreeBSD 15.1
-      answers the same close with a clean EOF, so the shape is skipped where
-      the premise does not hold (see `_LOOPBACK_HANGUP_SHAPES` below).
+    - `unread`: the client leaves with replies unread in its buffer. Over TCP
+      on Linux and macOS that makes the server's *read* raise rather than
+      return EOF; FreeBSD 15.1 and OpenBSD 7.9 answer the same close with a
+      clean EOF, so the shape is dropped there (see
+      `_TCP_UNREAD_CLOSE_IS_EOF` below).
     """
     import struct
     import time
@@ -1761,13 +1762,16 @@ def _hang_up_over_loopback(endpoint: str, shape: str) -> None:
     s.close()
 
 
-# See `_UNREAD_CLOSE_IS_EOF` in tests/test_serve_unix.py: FreeBSD returns a
-# clean EOF for a close with unread receive data, so `unread` reaches no
-# hangup path there and is dropped rather than left to fail its own
-# reached-the-path assertion.
+# Platforms measured to answer a TCP close with unread receive data with a
+# clean EOF instead of a reset (FreeBSD 15.1, OpenBSD 7.9). There `unread`
+# reaches no hangup path and is dropped rather than left to fail its own
+# reached-the-path assertion. This is not the AF_UNIX list in
+# tests/test_serve_unix.py: macOS returns EOF over AF_UNIX but resets over
+# TCP, so it keeps this shape.
+_TCP_UNREAD_CLOSE_IS_EOF = ("freebsd", "openbsd")
 _LOOPBACK_HANGUP_SHAPES = [("mid-call", "peer disconnected before a write")] + (
     []
-    if sys.platform.startswith(("freebsd",))
+    if sys.platform.startswith(_TCP_UNREAD_CLOSE_IS_EOF)
     else [("unread", "peer disconnected:")]
 )
 
