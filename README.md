@@ -581,22 +581,24 @@ Python versions plus the guests in the verification fleet for platform code.
 Each platform's transport was also run outside CI, on the platform itself,
 because the parts that differ are the parts a Linux run cannot reach.
 
-The macOS and OpenBSD rows predate the three stream-contract commits,
-`f82e63d`, `4a81827` and `b2b87a4`, which changed `_streams.py` after those
-runs. What each of them establishes is about that platform's credential and
-path code, which those commits do not touch, so the findings hold; the pass
-counts and the commit each names are the tree the run saw, not this one.
-FreeBSD, Linux and Windows ran after them.
+Every row below ran after the three stream-contract commits, `f82e63d`,
+`4a81827` and `b2b87a4`. The hangup fix passes on all five platforms in the
+table. The sticky end of stream and the `Content-Length` warning pass on the
+four with a Unix socket, because their tests drive one and skip on Windows.
 
-The stream contract itself is verified on Linux, Windows and FreeBSD. It has
-not run on macOS or OpenBSD, so no row below speaks to it there.
+One hangup shape is a kernel claim rather than a transport one. A client that
+closes with replies still unread gets the server a reset on Linux, and a clean
+end of stream on macOS, FreeBSD and OpenBSD over a Unix socket, and on FreeBSD
+and OpenBSD over TCP as well. Where the reply is end of stream, the `unread`
+shape reaches no hangup path, so the tests drop it there by a list of measured
+platforms rather than letting it pass with nothing exercised.
 
 | platform | verified on | what it establishes |
 | --- | --- | --- |
 | Linux | 6.18 / 7.2, CPython 3.13, `b2b87a4` | `SO_PEERCRED`, and the three stream-contract fixes |
-| macOS | 26.5.2, x86_64, CPython 3.12, re-run 2026-09-26 at `ff300d3` | `getpeereid(2)` through ctypes, and both client-transport tests passing by name. Not the `None` guard in `_bsd_peer_uid`: it tests the same global `peer_uid` selects that branch by, so this run could not reach it and neither can any other. It is covered by a direct call in `tests/test_hardening.py`, whose negative control is the guard's removal. 48 passed, 5 skipped: the Windows-only `icacls` test, the Linux-only `SO_PEERCRED` test, the `cleanup_socket` guard, and the two `test_stands_alone` scans, which skip when `git ls-files` cannot list the tree |
+| macOS | 26.5.2, x86_64, CPython 3.12, `mcp` 2.2.0, re-run 2026-10-06 at `d4ff60b` plus the macOS half of the `7671a84` test gate | The three stream-contract fixes: the Unix-socket `reset` and `close` hangup shapes and both loopback shapes pass by name, as do the sticky end of stream and the `Content-Length` warning. `getpeereid(2)` through ctypes and both client-transport tests. Not the `None` guard in `_bsd_peer_uid`: it tests the same global `peer_uid` selects that branch by, so no run on a real platform can reach it. It is covered by a direct call in `tests/test_hardening.py`, whose negative control is the guard's removal. The Unix-socket `unread` shape failed its reached-the-path assertion before the gate, because a close with replies unread is a clean end of stream over a Unix socket here and a reset over TCP. 66 passed, 3 skipped: the Windows `icacls` test, the Linux `SO_PEERCRED` test, the `cleanup_socket` guard |
 | FreeBSD | 15.1-RELEASE-p1, amd64, CPython 3.12, re-run 2026-10-06 at `db48107` | The three stream-contract fixes: the `reset`, `close` and `mid-call` hangup shapes pass, the sticky end of stream passes, and `Content-Length` framing is named once. `getpeereid(2)` returning the right uid and `sun_path` at the boundary (a 103-byte path binds, 104 raises) hold from the 2026-09-20 run at `8ba6566`, whose peer-credential code differs from this tree by one guard on a branch that run could not reach. One platform difference, from this run: closing a socket with replies still unread returns a clean end of stream here, where Linux answers with a reset, so the `unread` hangup shape reaches nothing and is skipped (63 passed, 5 skipped: the Windows `icacls` test, the Linux `SO_PEERCRED` test, the `cleanup_socket` guard, and the two `test_stands_alone` scans, which skipped because the tree was shipped without `.git`) |
-| OpenBSD | 7.9, amd64, CPython 3.13, re-run 2026-09-20 at `e4857bf` | `getpeereid(2)`; two defects only this platform showed. `SO_PEERCRED` is laid out as OpenBSD's `struct sockpeercred`, so reading it the Linux way returned the gid as the uid and refused a uid 2 / gid 5 account its own connection. And `asyncio.start_unix_server` here does not name `cleanup_socket` while the loop does, so the guard that tested the helper left the default on and unlinked an inherited socket's path. Full suite 34 passed, 3 skipped |
+| OpenBSD | 7.9, amd64, CPython 3.13, `mcp` 2.2.0, re-run 2026-10-06 at `7671a84` | The three stream-contract fixes: the Unix-socket `reset` and `close` hangup shapes and the loopback `mid-call` shape pass by name, as do the sticky end of stream and the `Content-Length` warning. `getpeereid(2)`, and the two defects only this platform showed, found on 2026-09-20 at `e4857bf` and passing again here. `SO_PEERCRED` is laid out as OpenBSD's `struct sockpeercred`, so reading it the Linux way returned the gid as the uid and refused a uid 2 / gid 5 account its own connection. And `asyncio.start_unix_server` here does not name `cleanup_socket` while the loop does, so the guard that tested the helper left the default on and unlinked an inherited socket's path. Both `unread` shapes failed their reached-the-path assertions before the gate, because a close with replies unread is a clean end of stream here over a Unix socket and over TCP; with the gate removed again they failed again. 67 passed, 1 skipped: the Windows `icacls` test |
 | Windows | 11 build 26100, CPython 3.12.10, re-run 2026-10-06 at `52efa7c` | loopback token handshake, `icacls` ACL, `serve_local` refusing the Unix-only arguments before any file is written, the loopback listener canceling its open sessions on shutdown, both protocol eras reporting one `serverInfo` on the loopback endpoint, the connection cap and the read-stream teardown on a platform with no `resource` module. And the hangup fix on the loopback transport: a dead peer surfaces as `WinError 64` on both the read and the write side, and both loopback hangup tests pass by name. Not the sticky end of stream or the `Content-Length` warning, whose tests drive a Unix socket and skip there (25 passed, 45 skipped) |
 
 The macOS run is the one that mattered most. `getpeereid` is reached through
