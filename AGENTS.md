@@ -33,7 +33,7 @@ release tag. In a project that already has a `pyproject.toml`, skip the
 
 ```sh
 uv init
-uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket@v0.2.0"
+uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket@v0.2.1"
 ```
 
 The package is not on PyPI. Pin a tag; `main` moves between releases. Do not

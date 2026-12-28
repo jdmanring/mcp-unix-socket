@@ -1,6 +1,43 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 - 2026-12-28
+
+- The README is now a front page of about 1,050 words, and the reference
+  material moved unchanged into `docs/`, one document per question, with
+  `docs/README.md` as the map. The old README was 7,144 words, which is a
+  manual rather than an introduction, and a reader had to pass fifty lines of
+  justification to reach the first working example.
+
+- The Quick start did not run from an empty folder. It now runs `uv init`
+  before `uv add`, names `uv` under Requirements, and runs the example as
+  `uv run python ping.py`, because uv installs into the project's own
+  environment rather than the system Python. The socket path comes from
+  `XDG_RUNTIME_DIR` rather than a hardcoded uid 1000, so the block runs
+  unchanged for any user; the test that extracts and executes it now sets that
+  variable instead of rewriting the block.
+
+- The failure table gained the three installation faults a new user meets: no
+  `pyproject.toml`, `No module named 'mcp'`, and a Python older than 3.12. The
+  fault-report command reads the `mcp` version through
+  `importlib.metadata.version`, because `mcp.__version__` no longer exists in
+  2.4.
+
+- `AGENTS.md` Part 1 had the same gaps and two more: it named no `uv init`, and
+  its hand-check step probed a server the Quick start script had already
+  exited. It now carries a `serve.py` built from `serve_unix_forever`, started
+  with `uv run python serve.py &`, probed with `socat`, and a note that
+  `kill %1` leaves the socket file behind while Ctrl-C removes it, measured on
+  Linux with SIGINT, SIGTERM and a plain kill.
+
+- `SECURITY.md` named an email address for vulnerability reports. It now points
+  at GitHub's private vulnerability reporting, and `pyproject.toml` carries the
+  author's name without an address, so no contact detail reaches a reader of
+  the package metadata. `CODE_OF_CONDUCT.md` is added from the studio's
+  standard file and linked from `CONTRIBUTING.md`.
+
+- The CI workflow needed neither a write scope nor a credential: it now
+  declares `permissions: contents: read`, passes `persist-credentials: false`
+  to checkout, and cancels a superseded run on the same ref.
 
 - The lock file held `pyjwt` 2.14.0, within the published ranges of
   `PYSEC-2026-4141` and `PYSEC-2026-4183` (first repaired in 2.15.0), and

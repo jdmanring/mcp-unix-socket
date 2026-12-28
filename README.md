@@ -14,7 +14,7 @@ names the user before a message is read.
 [![Release](https://img.shields.io/github/v/release/jdmanring/mcp-unix-socket)](https://github.com/jdmanring/mcp-unix-socket/releases)
 [![License: Apache-2.0](https://img.shields.io/github/license/jdmanring/mcp-unix-socket)](LICENSE)
 
-**State:** 0.2.0, from the release tag (not on PyPI). Works today. Not yet
+**State:** 0.2.1, from the release tag (not on PyPI). Works today. Not yet
 run on macOS and OpenBSD: the bind-first takeover is measured on Linux and
 FreeBSD only. Windows uses a token-guarded loopback port. See
 [docs/status.md](docs/status.md).
@@ -70,7 +70,7 @@ arguments, what it does, and every constant in full, including
 
    ```sh
    uv init
-   uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket@v0.2.0"
+   uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket@v0.2.1"
    ```
 
    You see uv install the packages and no error. `uv init` makes the

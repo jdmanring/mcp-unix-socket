@@ -33,6 +33,10 @@ verification section records which class of claim that is.
 Match the existing code. Both `_serve.py` and `_local.py` prefer explaining
 the reasoning inline over a comment that restates the line; copy that.
 
+## Conduct
+
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) is the project's code of conduct.
+
 ## Commits
 
 One defect per commit, with a message that names the defect, the consequence
