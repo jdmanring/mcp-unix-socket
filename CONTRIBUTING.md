@@ -41,5 +41,5 @@ and the change. No AI attribution. No `#N` references in commit messages.
 ## Changelog
 
 Add a line to `CHANGELOG.md` for any user-visible change. New entries go at
-the top under `## Unreleased`; a release moves them under a dated version
-heading.
+the top under `## Unreleased`, which the release that moves entries under a
+dated version heading removes; create it if it is absent.
