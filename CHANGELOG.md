@@ -7,10 +7,13 @@
   `asyncio.start_unix_server(path=...)`, which removes any socket file
   already at the path before binding, with no liveness check (measured on
   3.13.14: it unlinks the incumbent's socket and succeeds). The socket is now
-  bound by `serve_unix` itself, so the kernel's atomic `bind(2)` decides:
-  the second server raises `SocketInUse` and the first keeps its path and its
-  inode. The pre-bind liveness check stays, as the cheaper answer for a stale
-  file, but it is now advisory rather than load-bearing.
+  bound by `serve_unix` itself, before anything is removed, so the kernel's
+  atomic `bind(2)` decides: `bind` refuses a live socket, a stale socket
+  file and a regular file alike with `EADDRINUSE` (measured on Linux), and
+  only then is the occupant asked about. A live one raises `SocketInUse`; a
+  stale one is unlinked and the bind retried once, which is the recovery path
+  after a crash. The check-then-unlink-then-bind sequence that let a second
+  server slip through is gone.
 
 - A message nested deeper than the interpreter's recursion limit ended the
   session and was logged as an unexpected internal error. `json.loads` answers

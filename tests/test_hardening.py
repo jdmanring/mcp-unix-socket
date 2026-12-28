@@ -422,7 +422,7 @@ def test_liveness_is_decided_by_file_type_not_by_errno(tmp_path, monkeypatch):
 @unix_only
 def test_an_unstattable_path_is_not_reported_free(tmp_path, monkeypatch):
     # A denial from stat is not evidence the path is free. Reporting it free
-    # sends _prepare_socket_path on to unlink whatever is there, which is the
+    # sends _bind_socket on to unlink whatever is there, which is the
     # socket-stealing failure this liveness check exists to prevent.
     from mcp_unix_socket import _serve
 
@@ -1621,43 +1621,59 @@ async def test_a_deeply_nested_frame_is_malformed_not_a_crash(tmp_path, caplog):
 
 
 @unix_only
-async def test_two_servers_racing_for_one_path_give_socket_in_use(tmp_path, monkeypatch):
+async def test_two_servers_starting_together_on_one_path_leave_one_winner(tmp_path):
     """
-    The pre-bind check is advisory; bind is what decides the winner.
+    Bind decides the winner; the loser is refused and the incumbent keeps serving.
 
-    Both servers can pass `_prepare_socket_path` before either binds, since it
-    stats, probes and unlinks with suspension points in between. Bypassing it
-    reproduces the outcome the race produces, and the kernel's `EADDRINUSE` on
-    the second bind is turned into `SocketInUse`. Without that mapping the
-    loser raises a bare `OSError` naming neither the path nor the problem, and
-    a caller cannot tell it from a permissions failure. The incumbent must be
-    left serving.
+    Two servers started on the same path in the same event-loop turn both reach
+    `_bind_socket` before either has bound, which is the window a
+    check-then-bind would let both through. bind(2) is atomic on the path, so
+    exactly one succeeds and the other raises `SocketInUse`, never a bare
+    OSError and never a silent takeover. The winner's socket file must still be
+    the one at the path afterwards, answering a handshake.
+
+    Negative control: restoring an unlink-before-bind on the first attempt (the
+    old `_prepare_socket_path`) leaves both servers bound, one detached from
+    the path, and the path answering the wrong one.
     """
-    from mcp_unix_socket import _serve
+    def _inode(target: str) -> int:
+        return os.stat(target).st_ino
 
     path = str(tmp_path / "raced.sock")
-    monkeypatch.setattr(_serve, "_prepare_socket_path", lambda _p: None)
 
-    incumbent = asyncio.create_task(serve_unix(build_server(), path))
+    first = asyncio.create_task(serve_unix(build_server(), path))
+    second = asyncio.create_task(serve_unix(build_server(), path))
     try:
-        for _ in range(100):
-            if os.path.exists(path):
-                break
-            await asyncio.sleep(0.05)
-        assert os.path.exists(path), "the first server never bound"
-
-        with pytest.raises(SocketInUse):
-            await asyncio.wait_for(serve_unix(build_server(), path), timeout=5)
-
+        outcomes = await asyncio.wait(
+            [first, second], timeout=5, return_when=asyncio.FIRST_COMPLETED
+        )
+        done = list(outcomes[0])
+        assert len(done) == 1, "both servers started on one path"
+        # FIRST_COMPLETED reports whichever task finishes first, and the
+        # loser is the one that finishes: it raises SocketInUse while the
+        # winner is still serving. So the finished task is the loser, and the
+        # winner is the one still pending. (Reading it the other way round
+        # re-raised the loser's own SocketInUse as if it were a crash.)
+        loser = done[0]
+        winner = second if loser is first else first
+        assert not winner.done(), "the serving task finished instead of the refused one"
         reader, writer = await open_local_connection(path)
+        inode = _inode(path)  # after the loser is refused: the winner's file
         assert "result" in await handshake(reader, writer)
         writer.close()
     finally:
-        incumbent.cancel()
-        try:
-            await incumbent
-        except asyncio.CancelledError:
-            pass
+        assert _inode(path) == inode, "the winner's socket file was replaced"
+        for task in (first, second):
+            task.cancel()
+        for task in (first, second):
+            try:
+                await task
+            except (asyncio.CancelledError, SocketInUse):
+                # SocketInUse is the loser's expected ending. Re-raised above
+                # in the body, so reaching here with it means the assertion
+                # already ran, or the task finished as the loser before
+                # asyncio.wait returned it.
+                pass
 
 
 @unix_only
@@ -1912,3 +1928,51 @@ async def test_a_loopback_client_that_hangs_up_is_not_an_error(
             await task
         except asyncio.CancelledError:
             pass
+
+
+@unix_only
+async def test_a_server_taking_the_path_during_stale_recovery_is_refused(tmp_path, monkeypatch):
+    """
+    The one retry can lose, and the loss is reported as SocketInUse.
+
+    Stale recovery is bind, probe, unlink, bind again. Between the unlink and
+    the second bind another process can take the path, and the retry's
+    EADDRINUSE is the only thing standing between that fact and a second
+    server bound to a path one of them already owns. The break is placed in
+    the window itself: the unlink is replaced with one that also binds a
+    rival socket at the path, which is exactly what a racing process does.
+    The server must raise SocketInUse and not leave a listener behind.
+
+    Negative control: without the retry's EADDRINUSE branch the server
+    silently serves on a path the rival socket still owns.
+    """
+    from mcp_unix_socket import _serve
+
+    path = str(tmp_path / "stolen-mid-recovery.sock")
+    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    dead.bind(path)
+    dead.close()
+
+    real_unlink = os.unlink
+
+    def unlink_and_race(target, *args, **kwargs):
+        if str(target) != path:
+            return real_unlink(target, *args, **kwargs)
+        real_unlink(target)
+        rival = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        rival.bind(path)  # a racer binds the moment the path is free
+        rival.listen(1)
+        tests_rival.append(rival)
+
+    tests_rival = []
+    monkeypatch.setattr(_serve.os, "unlink", unlink_and_race)
+
+    task = asyncio.create_task(serve_unix(build_server(), path))
+    try:
+        with pytest.raises(SocketInUse):
+            await asyncio.wait_for(task, timeout=5)
+        assert tests_rival, "the rival never took the path; the test raced nothing"
+    finally:
+        task.cancel()
+        for rival in tests_rival:
+            rival.close()

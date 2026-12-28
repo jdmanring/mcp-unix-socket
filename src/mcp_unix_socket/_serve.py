@@ -142,19 +142,56 @@ def _check_socket_path_length(socket_path: str) -> None:
     )
 
 
-def _prepare_socket_path(socket_path: str) -> None:
-    if not os.path.exists(socket_path):
+def _bind_socket(listener: socket.socket, socket_path: str) -> None:
+    """
+    Bind `listener` to `socket_path`, clearing one stale file if that is what
+    is in the way.
+
+    The bind comes first so the kernel decides, atomically: bind(2) refuses
+    every occupied path with EADDRINUSE, a live socket, a stale socket file and
+    a regular file alike (measured on Linux 7.x). So there is no check-then-act
+    here for a second server to slip through: the loser of a race gets
+    EADDRINUSE and stops.
+
+    Only then is the occupant asked about. A live one is `SocketInUse`. A stale
+    one is unlinked and the bind retried once, which is the recovery path after
+    a crash; a second EADDRINUSE inside that retry means another process took
+    the path in the meantime, and that is SocketInUse too. The unlink is a
+    window, so nothing re-checks liveness in it: a retry is one bind, and its
+    errno is the answer.
+    """
+    try:
+        listener.bind(socket_path)
         return
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        cause = error
+
     if _socket_is_live(socket_path):
         raise SocketInUse(
             f"{socket_path} is already being served by another process; "
             "stop it first, or choose a different path"
-        )
+        ) from cause
+
     logger.info("removing stale socket file at %s", socket_path)
     try:
         os.unlink(socket_path)
+    except FileNotFoundError:
+        # Someone else removed it between the bind and the probe; the retry
+        # below is still the right next move.
+        pass
     except OSError as error:
         logger.error("could not remove stale socket file: %s", error)
+        raise
+
+    try:
+        listener.bind(socket_path)
+    except OSError as error:
+        if error.errno == errno.EADDRINUSE:
+            raise SocketInUse(
+                f"{socket_path} was taken by another process while starting"
+            ) from error
         raise
 
 
@@ -342,7 +379,6 @@ async def serve_unix(
     else:
         assert socket_path is not None
         _check_socket_path_length(socket_path)
-        _prepare_socket_path(socket_path)
 
         # No cleanup_socket keyword here: asyncio only records a path to unlink
         # when it bound the path itself, and this listener is bound below (for
@@ -360,19 +396,10 @@ async def serve_unix(
             # create_unix_server on an occupied path unlinks and succeeds, and
             # the incumbent keeps serving with no path), so two servers
             # starting together do not collide: the second silently takes the
-            # path and detaches the first. bind(2) is atomic on the path and
-            # fails with EADDRINUSE when another process holds it, which is
-            # the race reported as SocketInUse. With sock= asyncio skips the
-            # path branch entirely.
-            try:
-                listener.bind(socket_path)
-            except OSError as error:
-                if error.errno == errno.EADDRINUSE:
-                    raise SocketInUse(
-                        f"{socket_path} is already being served by another process; "
-                        "stop it first, or choose a different path"
-                    ) from error
-                raise
+            # path and detaches the first. _bind_socket asks bind(2) first and
+            # only clears a stale file after it refuses. With sock= asyncio
+            # skips the path branch entirely.
+            _bind_socket(listener, socket_path)
             os.chmod(socket_path, 0o600)
             instance = await asyncio.start_unix_server(
                 handle_connection, sock=listener, limit=max_message_bytes
