@@ -29,6 +29,9 @@ already exists.
 Put the socket under `$XDG_RUNTIME_DIR` (`/run/user/<uid>`) rather than `/tmp`.
 It is a tmpfs owned by the user, mode 0700, cleared when the last session ends,
 so a stale socket cannot outlive a login and no other user can traverse it.
+The 1000 in the examples is this user's uid; use your own directory, which the
+environment variable names on Linux. macOS has no such directory: pick a short
+path instead, because the kernel's socket address is only 104 bytes there.
 
 | Argument | Default | Meaning |
 | --- | --- | --- |

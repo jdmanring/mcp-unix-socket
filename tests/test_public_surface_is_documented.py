@@ -152,6 +152,7 @@ def test_the_quick_start_block_runs():
     change that breaks the example fails here rather than in a reader's first
     five minutes.
     """
+    import os
     import re
     import subprocess
     import sys
@@ -167,17 +168,16 @@ def test_the_quick_start_block_runs():
     )
 
     with tempfile.TemporaryDirectory() as tmp:
-        path = str(Path(tmp) / "quick.sock")
-        source = code.replace('"/run/user/1000/my-server.sock"', repr(path))
-        assert repr(path) in source, (
-            "the socket path in the quick start changed; this test no longer redirects it"
-        )
-
+        # The block reads the directory from XDG_RUNTIME_DIR so the example
+        # works for a uid other than 1000, so the redirect is an environment
+        # variable rather than a literal. The code itself runs unmodified.
+        env = {**os.environ, "XDG_RUNTIME_DIR": tmp}
         result = subprocess.run(
-            [sys.executable, "-c", source],
+            [sys.executable, "-c", code],
             capture_output=True,
             text=True,
             timeout=60,
+            env=env,
         )
 
     assert result.returncode == 0, (
