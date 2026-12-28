@@ -2,6 +2,13 @@
 
 Serve a Model Context Protocol server over a Unix domain socket.
 
+For a person running a long-lived local MCP server that several clients reach
+on one machine, with access decided by file permissions and a kernel check of
+the connecting process. It does not fit when the client is on another machine
+(the SDK's HTTP transport does that) or when the server's lifetime should be
+tied to one client (stdio already does that); see [Windows](#windows) for the
+loopback fallback the one platform without `AF_UNIX` gets instead.
+
 ## Quick start
 
 Install with the `uv add` line under [Install](#install), which pins a
@@ -265,8 +272,8 @@ The client's lifetime then governs the bridge, not the server: the server
 keeps running, and a second client gets its own `socat` and its own session.
 That is the property stdio cannot give you.
 
-**A server started with `auth_token` needs the token sent before the MCP
-bytes.** The handshake is the connection's first line, so the bridge has to
+A server started with `auth_token` needs the token sent before the MCP
+bytes. The handshake is the connection's first line, so the bridge has to
 write it first and then splice stdin behind it. The `socat` line above sends
 nothing and is refused; this form carries the token:
 
@@ -784,7 +791,7 @@ These are single-host numbers on one machine and are here to give an order of
 magnitude, not to be a benchmark. Nothing in the transport is tuned: there is
 no buffer pooling and no size threshold that changes the write path.
 
-**Re-running them reproduces lower figures, and that is not a regression.**
+Re-running them reproduces lower figures, and that is not a regression.
 Measured 2026-09-26, four runs of the same code on the same host reported
 10,485 to 12,802 calls/s where the floor above is 12,200, and 243 to 311
 calls/s at 1 MiB where the floor is 349. Two candidate causes were checked and

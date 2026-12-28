@@ -33,8 +33,9 @@ uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket@v0.2.
 
 The package is not on PyPI. Pin a tag; `main` moves between releases. Do not
 pin `v0.1.0`: it predates the connection cap, the OpenBSD peer-credential
-fix and the client transport, and its `serve_unix` still takes the
-`server_name` and `server_version` arguments that were removed.
+fix, the `cleanup_socket` guard, the single-identity change and the client
+transport, and its `serve_unix` still takes the `server_name` and
+`server_version` arguments that were removed.
 
 ### Step 2: serve and call
 
