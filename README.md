@@ -587,7 +587,8 @@ added without a line here is a documentation gap rather than a test gap.
 The CI workflow runs the suite on Linux, macOS and Windows across CPython 3.12
 and 3.13. While the repository is private the job is skipped, since Actions
 minutes are metered there, and the gate is the suite run locally on both
-Python versions plus the guests in the verification fleet for platform code.
+Python versions, plus the real-platform runs recorded under Platform
+verification below for code whose behavior is the platform's.
 
 ### Platform verification
 

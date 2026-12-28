@@ -1,7 +1,5 @@
 # Changelog
 
-## Unreleased
-
 ## 0.2.0 - 2026-12-28
 
 - The README's section on starting over an existing socket described the
@@ -121,8 +119,7 @@
 - The FreeBSD and OpenBSD matrix rows now state what changed since they ran,
   instead of implying they cover the current tree. Their `_peercred.py` is the
   file at HEAD but for the guard above, which neither run could reach, so the
-  credentials they establish still hold. Neither was re-run: the one-VM
-  limit is on running domains and a guest was already up.
+  credentials they establish still hold. Neither was re-run for this change.
 
 - The client transport's `auth_token` argument was documented nowhere and
   driven by no test. A server started with `auth_token` refuses a bridge that
