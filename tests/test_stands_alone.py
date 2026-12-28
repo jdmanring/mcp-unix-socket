@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """This package must not name the private project it was extracted from.
 
 It ships under its own name, to people who have no access to that repository and

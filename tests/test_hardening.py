@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """
 The failure modes found by probing the transport rather than reading it.
 

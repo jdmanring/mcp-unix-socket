@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Serving an MCP server over a Unix domain socket."""
 
 import asyncio

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Resolving the uid of a connected peer, per platform."""
 
 import ctypes
