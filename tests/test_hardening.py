@@ -1579,6 +1579,88 @@ async def test_ten_consecutive_malformed_frames_end_the_session(tmp_path):
 
 
 @unix_only
+async def test_a_deeply_nested_frame_is_malformed_not_a_crash(tmp_path, caplog):
+    """
+    Depth past the recursion limit is a peer's bad frame, not an internal error.
+
+    Valid JSON nested deeper than `sys.getrecursionlimit()` makes `json.loads`
+    raise `RecursionError`, a `RuntimeError` subclass the reader's malformed
+    frame tuple did not name. It escaped to the outer `except (OSError,
+    RuntimeError)`, which logged it as an unexpected error in the read loop and
+    ended the session, so one hostile frame could disconnect a client and
+    report an internal crash. It is now counted as one bad frame and the
+    session survives; the negative control is removing `RecursionError` from
+    the tuple, at which point the next request gets no reply.
+    """
+    task, socket_path = await serve_on(tmp_path, "deep.sock")
+    try:
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        await handshake(reader, writer)
+
+        # Past what the JSON decoder recurses to at the default limit of 1000:
+        # measured on 3.13, 9000 nested arrays still decode and 12000 raises
+        # RecursionError. Derived from the limit rather than a literal, since
+        # the threshold moves with the interpreter, and a depth below it would
+        # be an ordinary ValidationError the reader already caught.
+        depth = sys.getrecursionlimit() * 15
+        writer.write(("[" * depth + "]" * depth + "\n").encode())
+        await writer.drain()
+        await send(writer, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+
+        line = await asyncio.wait_for(reader.readline(), timeout=5)
+        assert line, "a deeply nested frame ended the session"
+        assert json.loads(line).get("id") == 2
+        assert "unexpected error in UDS read loop" not in caplog.text
+        writer.close()
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+@unix_only
+async def test_two_servers_racing_for_one_path_give_socket_in_use(tmp_path, monkeypatch):
+    """
+    The pre-bind check is advisory; bind is what decides the winner.
+
+    Both servers can pass `_prepare_socket_path` before either binds, since it
+    stats, probes and unlinks with suspension points in between. Bypassing it
+    reproduces the outcome the race produces, and the kernel's `EADDRINUSE` on
+    the second bind is turned into `SocketInUse`. Without that mapping the
+    loser raises a bare `OSError` naming neither the path nor the problem, and
+    a caller cannot tell it from a permissions failure. The incumbent must be
+    left serving.
+    """
+    from mcp_unix_socket import _serve
+
+    path = str(tmp_path / "raced.sock")
+    monkeypatch.setattr(_serve, "_prepare_socket_path", lambda _p: None)
+
+    incumbent = asyncio.create_task(serve_unix(build_server(), path))
+    try:
+        for _ in range(100):
+            if os.path.exists(path):
+                break
+            await asyncio.sleep(0.05)
+        assert os.path.exists(path), "the first server never bound"
+
+        with pytest.raises(SocketInUse):
+            await asyncio.wait_for(serve_unix(build_server(), path), timeout=5)
+
+        reader, writer = await open_local_connection(path)
+        assert "result" in await handshake(reader, writer)
+        writer.close()
+    finally:
+        incumbent.cancel()
+        try:
+            await incumbent
+        except asyncio.CancelledError:
+            pass
+
+
+@unix_only
 async def test_a_peer_credential_read_error_is_refused(tmp_path, monkeypatch, caplog):
     """
     `OSError` from the credential call is the other fail-closed branch.

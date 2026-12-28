@@ -1,6 +1,7 @@
 """Serving an MCP server over a Unix domain socket."""
 
 import asyncio
+import errno
 import inspect
 import logging
 import os
@@ -343,24 +344,42 @@ async def serve_unix(
         _check_socket_path_length(socket_path)
         _prepare_socket_path(socket_path)
 
-        # cleanup_socket arrived in 3.13 and this package supports 3.12, so the
-        # unlink below stays either way; passing it where available means the
-        # file also goes when the server is closed by some other path. Asked of
-        # the loop for the reason above.
-        extra = {}
-        if "cleanup_socket" in inspect.signature(
-            asyncio.get_running_loop().create_unix_server
-        ).parameters:
-            extra["cleanup_socket"] = True
+        # No cleanup_socket keyword here: asyncio only records a path to unlink
+        # when it bound the path itself, and this listener is bound below (for
+        # the reason stated there). The finally at the end of serve_unix is
+        # what removes the file, on every path a close takes.
         # umask before bind so the socket file does not appear with permissive
         # permissions in the window between create and chmod. Restored on every
         # path, including the one where the bind itself raises.
         old_umask = os.umask(0o077)
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
-            instance = await asyncio.start_unix_server(
-                handle_connection, path=socket_path, limit=max_message_bytes, **extra
-            )
+            # Bound here rather than by start_unix_server(path=...). That
+            # route removes any socket file already at the path before
+            # binding, with no liveness check (measured on 3.13.14:
+            # create_unix_server on an occupied path unlinks and succeeds, and
+            # the incumbent keeps serving with no path), so two servers
+            # starting together do not collide: the second silently takes the
+            # path and detaches the first. bind(2) is atomic on the path and
+            # fails with EADDRINUSE when another process holds it, which is
+            # the race reported as SocketInUse. With sock= asyncio skips the
+            # path branch entirely.
+            try:
+                listener.bind(socket_path)
+            except OSError as error:
+                if error.errno == errno.EADDRINUSE:
+                    raise SocketInUse(
+                        f"{socket_path} is already being served by another process; "
+                        "stop it first, or choose a different path"
+                    ) from error
+                raise
             os.chmod(socket_path, 0o600)
+            instance = await asyncio.start_unix_server(
+                handle_connection, sock=listener, limit=max_message_bytes
+            )
+        except BaseException:
+            listener.close()
+            raise
         finally:
             os.umask(old_umask)
         logger.info(
