@@ -80,7 +80,8 @@ async def handle_list_tools(_req, _params):
 
 server.add_request_handler("tools/list", types.PaginatedRequestParams, handle_list_tools)
 
-serve_unix_forever(server, os.path.join(os.environ["XDG_RUNTIME_DIR"], "my-server.sock"))
+SOCKET_DIR = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+serve_unix_forever(server, os.path.join(SOCKET_DIR, "my-server.sock"))
 ```
 
 ```sh
@@ -95,15 +96,15 @@ printf '%s\n' \
  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}' \
  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
  '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
- | socat - UNIX-CONNECT:"$XDG_RUNTIME_DIR/my-server.sock"
+ | socat - UNIX-CONNECT:"${XDG_RUNTIME_DIR:-/tmp}/my-server.sock"
 ```
 
 An initialize result and a tool list come back on stdout. The `protocolVersion`
 is illustrative; any version the server accepts is fine for a probe. End the
 server with `kill %1` when done. That stops it without the cleanup, so the
 socket file is left behind: the next start replaces a leftover socket file,
-and `rm -f "$XDG_RUNTIME_DIR/my-server.sock"` clears it now. A server that
-stops on its own, or on `Ctrl-C`, removes its own socket file.
+and `rm -f "${XDG_RUNTIME_DIR:-/tmp}/my-server.sock"` clears it now. A server
+that stops on its own, or on `Ctrl-C`, removes its own socket file.
 
 ### When it fails
 
