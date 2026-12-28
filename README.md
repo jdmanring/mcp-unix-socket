@@ -66,8 +66,7 @@ arguments, what it does, and every constant in full, including
 ## Quick start
 
 1. In an empty folder, make a uv project, then install the package from the
-   release tag (the repository is named `main` for its moving branch; a tag
-   builds the same tomorrow):
+   release tag (`main` moves between releases; a tag stays the same):
 
    ```sh
    uv init

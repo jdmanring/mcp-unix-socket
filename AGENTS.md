@@ -27,7 +27,12 @@ If one of these holds, say so and stop.
 
 ### Step 1: install
 
+In an empty folder, make a uv project, then install the package from the
+release tag. In a project that already has a `pyproject.toml`, skip the
+`uv init` line:
+
 ```sh
+uv init
 uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket@v0.2.0"
 ```
 
@@ -37,30 +42,76 @@ fix, the `cleanup_socket` guard, the single-identity change and the client
 transport, and its `serve_unix` still takes the `server_name` and
 `server_version` arguments that were removed.
 
+Run everything through `uv run`, which uses the project's own environment;
+`python file.py` alone raises `No module named 'mcp'` until it is activated.
+
 ### Step 2: serve and call
 
-Copy the Quick start block from this repository's README and run it as
-written. A test extracts that exact block and executes it, so it cannot have
-drifted. The socket path goes under `$XDG_RUNTIME_DIR` (`/run/user/<uid>`),
+Copy the Quick start block from this repository's README and save it as
+`ping.py`. Run it with:
+
+```sh
+uv run python ping.py
+```
+
+A test extracts that exact block and executes it, so it cannot have drifted.
+The script runs a server and a client in one process and exits when both are
+done. The socket path goes under `$XDG_RUNTIME_DIR` (`/run/user/<uid>`),
 not `/tmp`.
 
 ### Step 3: check a running server by hand
+
+The Quick start script stops by itself, so for a server that stays up, save
+this as `serve.py` and run it in the same folder:
+
+```python
+import os
+
+from mcp import types
+from mcp.server import Server
+from mcp_unix_socket import serve_unix_forever
+
+server = Server("my-server")
+
+async def handle_list_tools(_req, _params):
+    return types.ListToolsResult(
+        tools=[types.Tool(name="ping", description="ping", inputSchema={"type": "object"})]
+    )
+
+server.add_request_handler("tools/list", types.PaginatedRequestParams, handle_list_tools)
+
+serve_unix_forever(server, os.path.join(os.environ["XDG_RUNTIME_DIR"], "my-server.sock"))
+```
+
+```sh
+uv run python serve.py &
+```
+
+Wait for the socket file to appear, then ask it with `socat` (the system's
+package manager installs it if missing):
 
 ```sh
 printf '%s\n' \
  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}' \
  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
  '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
- | socat - UNIX-CONNECT:/run/user/1000/my-server.sock
+ | socat - UNIX-CONNECT:"$XDG_RUNTIME_DIR/my-server.sock"
 ```
 
 An initialize result and a tool list come back on stdout. The `protocolVersion`
-is illustrative; any version the server accepts is fine for a probe.
+is illustrative; any version the server accepts is fine for a probe. End the
+server with `kill %1` when done. That stops it without the cleanup, so the
+socket file is left behind: the next start replaces a leftover socket file,
+and `rm -f "$XDG_RUNTIME_DIR/my-server.sock"` clears it now. A server that
+stops on its own, or on `Ctrl-C`, removes its own socket file.
 
 ### When it fails
 
 | the message has | the cause | do this |
 |---|---|---|
+| `No pyproject.toml found` on `uv add` | the folder is not a uv project yet | run `uv init` first |
+| `No module named 'mcp'` on `python file.py` | the file ran under the system Python, not the project environment | run it as `uv run python file.py` |
+| uv refuses the Python interpreter | Python is older than 3.12 | install 3.12 or later, or run `uv python install 3.12` |
 | `already being served by another process` | another process is listening on that path | stop it, or choose a different path |
 | `socket path is ... bytes` | the path is longer than `sun_path` carries: 107 bytes on Linux, 103 on macOS and the BSDs | use a shorter directory |
 | `abstract-namespace socket names are not supported` | the path began with a NUL byte | pass a filesystem path |
