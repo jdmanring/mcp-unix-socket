@@ -13,15 +13,32 @@ import sys
 import traceback
 from typing import Any
 
-try:  # POSIX only; there is no descriptor limit to read on Windows.
-    import resource
-except ImportError:  # pragma: no cover - exercised on the Windows legs
-    resource = None  # type: ignore[assignment]
-
 from mcp.server import Server
 
 from ._peercred import PeerCredentialUnavailable, peer_uid
 from ._streams import DEFAULT_MAX_MESSAGE_BYTES, UDSReadStream, UDSWriteStream
+
+# mypy runs a second time with --platform win32, where the stubs drop the
+# members named below: socket.AF_UNIX, os.getuid, asyncio.start_unix_server and
+# every attribute of resource. Binding them through Any aliases lets one file
+# check on both platforms; a guard inside a function does not help, because the
+# attribute is still read from the module in that pass. Nothing is evaluated
+# here, so importing this module on Windows still succeeds, and Windows routes
+# to _local.serve_loopback instead of reaching the Unix code below.
+# Windows imports this module and runs none of the Unix code: serve_local
+# routes it to _local.serve_loopback. The None bindings exist so the import
+# has the same shape on both platforms.
+if sys.platform == "win32":  # pragma: no cover - Windows is not on this path
+    resource: Any = None
+    AF_UNIX: Any = None
+    START_UNIX_SERVER: Any = None
+    GETUID: Any = None
+else:
+    import resource  # POSIX only; Windows reads a fixed ceiling instead.
+
+    AF_UNIX: Any = socket.AF_UNIX
+    START_UNIX_SERVER: Any = asyncio.start_unix_server
+    GETUID: Any = os.getuid
 
 logger = logging.getLogger("mcp_unix_socket")
 
@@ -56,7 +73,7 @@ def _socket_is_live(socket_path: str) -> bool:
         # probe rather than reporting the path free for the caller to unlink.
         pass
 
-    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    probe = socket.socket(AF_UNIX, socket.SOCK_STREAM)
     try:
         probe.settimeout(0.5)
         probe.connect(socket_path)
@@ -299,8 +316,9 @@ async def serve_unix(
                     logger.error("peer verification failed: %s", error)
                     await reject(writer)
                     return
-                if uid != os.getuid():
-                    logger.warning("refused connection from uid %s, expected %s", uid, os.getuid())
+                own_uid = GETUID()
+                if uid != own_uid:
+                    logger.warning("refused connection from uid %s, expected %s", uid, own_uid)
                     await reject(writer)
                     return
 
@@ -343,7 +361,7 @@ async def serve_unix(
         raise TypeError("serve_unix takes exactly one of socket_path or sock")
 
     if sock is not None:
-        if sock.family != socket.AF_UNIX or sock.type != socket.SOCK_STREAM:
+        if sock.family != AF_UNIX or sock.type != socket.SOCK_STREAM:
             raise ValueError(
                 f"sock must be an AF_UNIX SOCK_STREAM socket, got {sock.family!r} {sock.type!r}"
             )
@@ -369,7 +387,7 @@ async def serve_unix(
             asyncio.get_running_loop().create_unix_server
         ).parameters:
             keep["cleanup_socket"] = False
-        instance = await asyncio.start_unix_server(
+        instance = await START_UNIX_SERVER(
             handle_connection, sock=sock, limit=max_message_bytes, **keep
         )
         logger.info(
@@ -389,7 +407,7 @@ async def serve_unix(
         # permissions in the window between create and chmod. Restored on every
         # path, including the one where the bind itself raises.
         old_umask = os.umask(0o077)
-        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener = socket.socket(AF_UNIX, socket.SOCK_STREAM)
         try:
             # Bound here rather than by start_unix_server(path=...). That
             # route removes any socket file already at the path before
@@ -402,7 +420,7 @@ async def serve_unix(
             # skips the path branch entirely.
             _bind_socket(listener, socket_path)
             os.chmod(socket_path, 0o600)
-            instance = await asyncio.start_unix_server(
+            instance = await START_UNIX_SERVER(
                 handle_connection, sock=listener, limit=max_message_bytes
             )
         except BaseException:

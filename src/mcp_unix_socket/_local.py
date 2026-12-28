@@ -23,6 +23,7 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from mcp.server import Server
 
@@ -32,6 +33,11 @@ from ._streams import UDSReadStream, UDSWriteStream
 logger = logging.getLogger("mcp_unix_socket")
 
 IS_WINDOWS = sys.platform == "win32"
+
+# mypy also runs with --platform win32, where asyncio has no unix connections.
+# The alias binds it once through Any so one file checks on both platforms; it
+# is None there, and that path is only reached when loopback is false.
+OPEN_UNIX_CONNECTION: Any = getattr(asyncio, "open_unix_connection", None)
 
 __all__ = [
     "IS_WINDOWS",
@@ -317,7 +323,7 @@ async def open_local_connection(
         await writer.drain()
         return reader, writer
 
-    reader, writer = await asyncio.open_unix_connection(endpoint, limit=max_message_bytes)
+    reader, writer = await OPEN_UNIX_CONNECTION(endpoint, limit=max_message_bytes)
     if auth_token is not None:
         writer.write((auth_token + "\n").encode("utf-8"))
         await writer.drain()

@@ -7,6 +7,12 @@ import logging
 import socket
 import struct
 import sys
+from typing import Any
+
+# mypy also runs with --platform win32, where socket has no SO_PEERCRED. The
+# alias binds it once through Any so one file checks on both platforms; it is
+# None there, and peer_uid never selects this path on Windows.
+SO_PEERCRED: Any = getattr(socket, "SO_PEERCRED", None)
 
 logger = logging.getLogger("mcp_unix_socket")
 
@@ -29,7 +35,7 @@ def _linux_peer_uid(sock: socket.socket) -> int:
     # an account whose uid differs from its gid, reproduced on OpenBSD 7.9 as
     # uid 2 / gid 5 logging "refused connection from uid 5, expected 2". The
     # option is only used where the layout is the one above; see peer_uid.
-    creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"))
+    creds = sock.getsockopt(socket.SOL_SOCKET, SO_PEERCRED, struct.calcsize("iII"))
     _pid, uid, _gid = struct.unpack("iII", creds)
     return uid
 
