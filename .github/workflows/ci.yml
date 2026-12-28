@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A new push to main cancels the run it supersedes; there is no point
+# testing a commit the branch has already moved past.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     # Actions minutes on a private repository are metered against the
@@ -32,6 +38,11 @@ jobs:
       # checkout step on all six legs. The job has never executed, because it
       # is gated on the repository being public, so nothing caught it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        # No later step needs the checkout's token, so it is not left in
+        # the local git config for everything else the job runs. The job
+        # never pushes.
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@f5548c55522a1db0af3c84f2af3d058bc9bc2de2
       - run: uv python install ${{ matrix.python }}
       - run: uv sync --all-extras --dev
