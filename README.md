@@ -154,8 +154,9 @@ with the output of `uv run python -c 'import sys, importlib.metadata as m, mcp_u
 ## Documents
 
 [docs/README.md](docs/README.md) lists every document by the question it
-answers: the API, the two limits, security, Windows, SDK compatibility,
-lifecycle, what has been run where, throughput and logging.
+answers: the API and every error it raises, the two limits, security, Windows,
+SDK compatibility, lifecycle, what has been run where, throughput, logging,
+and why a socket at all.
 
 ## Contributing
 

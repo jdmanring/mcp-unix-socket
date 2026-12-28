@@ -13,6 +13,7 @@ One paragraph: the change and why.
       `uv run --with pytest-cov pytest -q --cov=mcp_unix_socket --cov-report=term-missing`.
       A test named for a guard can drive a different copy of it, or none.
 - [ ] Platform-specific code has been exercised on the platform it targets;
-      the README's platform verification section records what has run where
+      the Platform verification section of `docs/status.md` records what has
+      run where, and that table is updated in the same commit
 - [ ] `CHANGELOG.md` mentions the change under the current heading
 - [ ] README updated if the public API changed

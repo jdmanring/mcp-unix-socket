@@ -37,10 +37,11 @@ client's reader costs that one call, not the connection.
 ## Connections
 
 Every open connection costs the serving process two descriptors: the accepted
-socket and the asyncio transport's. Measured at 2.00 per connection on
-Linux, CPython 3.13, so an uncapped listener can be run out of descriptors by any
-process running as the same user, which the peer-uid check cannot prevent
-because the process is that user.
+socket and the asyncio transport's. Measured at 2.00 per connection on Linux,
+CPython 3.13 (`fd_probe.py` at the time of writing: 9 descriptors before, 49
+after 20 idle connections), so an uncapped listener can be run out of
+descriptors by any process running as the same user, which the peer-uid check
+cannot prevent because the process is that user.
 
 The cap is derived from the process's own descriptor limit rather than fixed
 at a number, because the resource being budgeted is descriptors: the same
@@ -51,6 +52,19 @@ first, then the remainder is halved, since each connection costs two
 descriptors, and the result is floored at 16. Written as arithmetic,
 `max(16, (RLIMIT_NOFILE - 64) // 2)`. On this host, where the soft limit is
 262144, that is 131040.
+
+To print it before you size anything:
+
+```python
+from mcp_unix_socket import default_max_connections
+
+print(default_max_connections())  # 131040 at RLIMIT_NOFILE=262144
+```
+
+A service manager usually hands the process a lower limit than your shell has,
+so read the number in the process that serves, not the one you started it from.
+Under `systemd`, `LimitNOFILE=` in the unit decides it; without one the unit
+gets 1024 and the cap comes out at 480.
 
 Measured under a 1024 limit: 508 idle connections, none of which ever sent a
 byte, were enough to exhaust the process and make a legitimate client unable

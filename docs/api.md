@@ -204,7 +204,28 @@ Everything in `__all__`, so nothing exported here is undocumented.
 | `IS_WINDOWS` | `sys.platform == "win32"` | Which half of the transport this platform gets. |
 | `MAX_SOCKET_PATH_BYTES` | `107` on Linux, `103` elsewhere | What `sun_path` can carry, minus the terminator. macOS's default temporary directory is already about 100 bytes deep, so this is reached in practice rather than in theory. |
 | `DEFAULT_MAX_MESSAGE_BYTES` | `33554432` (32 MiB) | The frame ceiling, so a peer cannot exhaust memory with one unterminated line. |
-| `default_max_connections()` | `int` | The connection ceiling derived from this process's `RLIMIT_NOFILE`: `max(16, (limit - 64) // 2)`. `1024` where the platform has no descriptor limit to read. |
+| `default_max_connections()` | `int` | The connection ceiling derived from this process's `RLIMIT_NOFILE`: `max(16, (limit - 64) // 2)`, so `480` at the 1024 a systemd unit gets without `LimitNOFILE=`. `1024` where the platform has no descriptor limit to read: Windows has no `resource` module, and an infinite limit takes the same branch. |
 | `SocketPathTooLong` | | The path exceeds `MAX_SOCKET_PATH_BYTES`. Raised before binding, with both numbers in the message. |
 | `SocketInUse` | | Another process is already listening there. Raised rather than unlinking, because unlinking a live socket steals it. |
 | `__version__` | The installed version | Read from the distribution's own metadata, so a wheel built from a different source tree reports what it shipped with. `"0.0.0"` when the package is not installed, which is the conventional sentinel rather than an error. |
+
+### The errors a caller meets, by name
+
+Everything the public surface raises, so a caller can catch it rather than read
+the traceback:
+
+| Raised by | Exception | Meaning |
+|---|---|---|
+| `serve_unix`, `serve_unix_forever` | `TypeError` | Neither `socket_path` nor `sock` was given, or both were. |
+| `serve_unix` | `ValueError` | `sock` is not an `AF_UNIX` `SOCK_STREAM` socket, `max_connections` is zero or negative, or the path began with a NUL byte. |
+| `serve_unix` | `SocketPathTooLong`, `SocketInUse` | As in the table above. |
+| `serve_local` on Windows | `TypeError` | A Unix-only argument was passed to the loopback transport. |
+| `serve_loopback` | `PermissionError` | The token file's ACL could not be restricted, so the transport refused to start rather than serve a readable secret. |
+| `open_local_connection`, `open_local_transport` | `FileNotFoundError` | On the loopback transport, no `<endpoint>.port` beside the endpoint. On the Unix transport, no such file at the path at all, which is `FileNotFoundError` rather than the `ConnectionRefusedError` a stale socket file gives. |
+| `peer_uid` | `PeerCredentialUnavailable` | No interface on this platform, or none for this socket. The listener treats it as a refusal. |
+| `UDSWriteStream.send` | `ValueError` | The frame is over `max_message_bytes`. Nothing was written and the connection is still usable. |
+| `UDSWriteStream.send` | `anyio.BrokenResourceError` | The peer is gone. The SDK's dispatcher recognizes this type and drops the reply instead of logging a handler crash. |
+
+A refused connection is not an exception at the client: the server closes it
+after logging the reason, so the client sees the session end and reads the
+cause from the server's log. [Logging](logging.md) lists every line it can be.

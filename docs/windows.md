@@ -34,6 +34,14 @@ before any file is written. They are not ignored: a silently dropped
 `require_same_uid=False` or `auth_token` would leave a caller believing a
 boundary was in place that the loopback transport does not implement.
 
+The port is written to `<endpoint>.port` and the secret to `<endpoint>.token`,
+both beside the endpoint path, so the endpoint's directory has to exist and be
+writable by the serving user. A client that finds no `.port` file raises
+`FileNotFoundError` naming the path it looked for, which is also what a stopped
+server looks like. Nothing is listened on a path where the write failed: the
+startup raises `PermissionError` rather than serving a token under inherited
+permissions.
+
 The loopback server is `serve_loopback`, a function in its own right rather
 than a branch inside `serve_local`, so the tests exercise the token handshake
 on every platform and not only where the fallback is used.

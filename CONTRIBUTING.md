@@ -25,8 +25,8 @@ confirm the test fails.
 
 A change that adds or modifies platform-specific code should be exercised on
 the platform it targets, not only on the one it was written on: this package
-has shipped defects that every Linux run passed, and the README's platform
-verification section records which class of claim that is.
+has shipped defects that every Linux run passed, and the Platform verification
+section of [docs/status.md](docs/status.md) records which class of claim that is.
 
 ## Style
 
