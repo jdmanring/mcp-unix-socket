@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `docs/logging.md`, `docs/api.md`, `docs/windows.md`, `docs/limits.md` and
+  `docs/README.md` each answered less than a reader needed. `logging.md` now
+  lists every message the package emits with its level, and why the read-limit
+  error carries the limit and the direction. `api.md` names every exception
+  the public surface raises, and states what `default_max_connections()`
+  returns at `RLIMIT_NOFILE` 1024 and which branch Windows takes.
+  `windows.md` says the port and token live beside the endpoint.
+  `limits.md` shows the call that prints the cap and names the probe behind
+  the two-descriptors figure. `README.md` documents every page. `CONTRIBUTING.md`
+  and the pull request template pointed at a README section that had moved to
+  `docs/status.md`.
+
 - `docs/status.md` claimed no verification row had run the bind-first takeover,
   one line above the FreeBSD row recording that run. The paragraph now says
   both rows carry it and names the three that predate it. The Linux row cites
