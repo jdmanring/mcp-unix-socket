@@ -1,8 +1,9 @@
 # Security
 
-If you have found a vulnerability in this package, please report it by email
-to james_manring@yahoo.com rather than opening a public issue. Include the
-version, the platform, and a reproduction.
+If you have found a vulnerability in this package, report it in private
+through GitHub's private vulnerability reporting on this repository: the
+Security tab, then "Report a vulnerability". Do not open a public issue.
+Include the version, the platform, and a reproduction.
 
 ## Security model
 

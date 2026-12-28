@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-authors = [{name = "James Manring", email = "james_manring@yahoo.com"}]
+authors = [{name = "James Manring"}]
 keywords = ["mcp", "unix-socket", "ipc", "transport"]
 classifiers = [
     "Development Status :: 4 - Beta",
