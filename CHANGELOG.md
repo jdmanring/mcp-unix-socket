@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Two servers starting together on one path did not collide: the second took
+  the path and the first kept serving with none. The bind was left to
+  `asyncio.start_unix_server(path=...)`, which removes any socket file
+  already at the path before binding, with no liveness check (measured on
+  3.13.14: it unlinks the incumbent's socket and succeeds). The socket is now
+  bound by `serve_unix` itself, so the kernel's atomic `bind(2)` decides:
+  the second server raises `SocketInUse` and the first keeps its path and its
+  inode. The pre-bind liveness check stays, as the cheaper answer for a stale
+  file, but it is now advisory rather than load-bearing.
+
+- A message nested deeper than the interpreter's recursion limit ended the
+  session and was logged as an unexpected internal error. `json.loads` answers
+  that input with `RecursionError`, a `RuntimeError` subclass the reader's
+  malformed-frame tuple did not name, so it escaped to the handler for
+  unexpected faults. It is now counted as one more malformed frame: the session
+  survives, and the existing ten-frame cutoff still ends it if a peer keeps
+  sending them. Measured on 3.13: 9000 nested arrays decode and 12000 raise.
+
 - A client that disconnected before its reply was written produced six ERROR
   records on the server, one of them a 56-line ExceptionGroup traceback. The
   write stream reported the dead peer as `ConnectionError`, a type the SDK's
