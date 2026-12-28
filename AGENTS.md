@@ -33,7 +33,7 @@ release tag. In a project that already has a `pyproject.toml`, skip the
 
 ```sh
 uv init
-uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket@v0.2.1"
+uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket@v0.2.2"
 ```
 
 The package is not on PyPI. Pin a tag; `main` moves between releases. Do not
@@ -137,9 +137,12 @@ that stops on its own, or on `Ctrl-C`, removes its own socket file.
 uv sync --all-extras --dev
 uv run ruff check .
 uv run mypy
+uv run --no-project mypy --platform win32 --config-file pyproject.toml src/mcp_unix_socket
 uv run pytest -q
 ```
 
-All four must pass. Then read CONTRIBUTING.md before opening a pull request:
+All five must pass. The second mypy pass checks the Windows stubs, where the
+POSIX-only members this package names do not exist. The native run cannot see
+that, and without it the Windows CI legs fail. Then read CONTRIBUTING.md before opening a pull request:
 a fix comes with a test that fails without it, a line in CHANGELOG.md, and
 any number the prose states held to the code by a test.

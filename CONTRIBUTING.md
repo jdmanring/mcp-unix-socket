@@ -6,8 +6,15 @@
 uv sync --all-extras --dev
 uv run ruff check .
 uv run mypy
+uv run --no-project mypy --platform win32 --config-file pyproject.toml src/mcp_unix_socket
 uv run pytest -q
 ```
+
+The second mypy pass is not optional on a platform branch. The POSIX-only
+members this package names (`socket.AF_UNIX`, `os.getuid`,
+`asyncio.start_unix_server`) are absent from the Windows stubs, and a native
+run cannot see that. Both Windows CI legs failed on exactly this after the
+first real run.
 
 CI fails on any ruff finding or mypy error, so run both before pushing. mypy
 matters here because the package ships `py.typed`: those annotations are a

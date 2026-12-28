@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-28
+
+- The two Windows CI legs failed their first real run, after publication, on
+  `mypy`: it runs on Windows against stubs in which `socket.AF_UNIX`,
+  `socket.SO_PEERCRED`, `os.getuid`, `asyncio.start_unix_server`,
+  `asyncio.open_unix_connection` and `resource.*` do not exist. The tests
+  passed there (27 passed, 46 skipped). The POSIX-only names are now bound once
+  per module through `Any`-typed aliases, so one file checks under both
+  `--platform win32` and the native one. The local gate list gains that pass.
+
 - `docs/logging.md`, `docs/api.md`, `docs/windows.md`, `docs/limits.md` and
   `docs/README.md` each answered less than a reader needed. `logging.md` now
   lists every message the package emits with its level, and why the read-limit

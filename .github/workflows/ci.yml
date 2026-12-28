@@ -4,9 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  # The job had never run, being gated on the repository being public, so a
-  # stale pin could only have surfaced after publication. This lets the first
-  # real run be started deliberately rather than found by accident.
+  # Run the matrix on demand, without a push.
   workflow_dispatch:
 
 permissions:
