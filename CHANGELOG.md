@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- The lock file held `pyjwt` 2.14.0, within the published ranges of
+  `PYSEC-2026-4141` and `PYSEC-2026-4183` (first repaired in 2.15.0), and
+  `opentelemetry-api` 1.44.0, within those of `GHSA-mf5v-w3w3-f6cg` and
+  `GHSA-xcq7-p3pf-p88h` (first repaired in 1.45.2). Both reach the tree
+  through `mcp`'s own bounds (`pyjwt[crypto]>=2.10.1`,
+  `opentelemetry-api>=1.28.0`), not through a pin of ours. The lock now
+  holds 2.15.1 and 1.46.2. Anyone installing from the repository, or from
+  the release tag, resolves their own dependencies and was never bound to the
+  lock's versions; a fresh resolution of the tag already picked the repaired
+  releases, so only an environment synced from this repository's earlier
+  `uv.lock` held the four holes.
+
+- Each source file now begins with `SPDX-License-Identifier: Apache-2.0`,
+  which `pyproject.toml` and the README already named. The license text
+  itself is unchanged.
+
 ## 0.2.0 - 2026-12-28
 
 - The README's section on starting over an existing socket described the

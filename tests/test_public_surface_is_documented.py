@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """
 Every exported name appears in the README.
 
@@ -90,7 +91,12 @@ def test_every_number_documented_in_prose_matches_the_code():
         MIN_MAX_CONNECTIONS,
     )
 
+    # The argument and constants tables live under docs/ after the README was
+    # cut to a front page, so the search covers the README and every document
+    # it links into. The quick start stays in the README and is checked there.
     lines = README.read_text(encoding="utf-8").splitlines()
+    for page in sorted((README.parent / "docs").glob("*.md")):
+        lines += page.read_text(encoding="utf-8").splitlines()
 
     def row(*fragments: str, exactly: int | None = None) -> str:
         """
