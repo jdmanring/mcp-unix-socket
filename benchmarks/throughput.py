@@ -3,8 +3,8 @@ Throughput and latency of the socket transport.
 
 Run with `uv run python benchmarks/throughput.py`. Kept in the repository
 rather than in a scratch directory because the numbers in README.md are only
-checkable if the thing that produced them is checkable too, and the local notes' claims rule
-forbids an un-reproduced probe number in a permanent document.
+checkable if the thing that produced them is checkable too, and an
+un-reproduced probe number belongs in no permanent document.
 
 Measured 2026-09-25 on Linux 7.2.6-artix2-1, 24 CPUs, CPython 3.12.13. Any
 figure here is one run on one machine, which is why README.md carries the

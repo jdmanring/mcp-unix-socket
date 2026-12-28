@@ -23,10 +23,10 @@ Two listeners carry their own copy of several checks, and a test named for
 one has driven the other copy, or none, before. Then break the guard and
 confirm the test fails.
 
-A change that adds or modifies platform-specific code should
-also be exercised on the relevant guest from the verification fleet
-(`the Windows guest`, `the macOS guest`, `the FreeBSD guest`, `the OpenBSD guest`); see the maintainer's local notes for the
-per-guest caveats.
+A change that adds or modifies platform-specific code should be exercised on
+the platform it targets, not only on the one it was written on: this package
+has shipped defects that every Linux run passed, and the README's platform
+verification section records which class of claim that is.
 
 ## Style
 

@@ -4,8 +4,8 @@ Serve a Model Context Protocol server over a Unix domain socket.
 
 ## Quick start
 
-Install with the `uv add` line under [Install](#install), which also says why
-to take `main` rather than the tagged release.
+Install with the `uv add` line under [Install](#install), which pins a
+release tag.
 
 A server and a client talking over one socket, in one process so it runs as
 written. In a deployment they are separate processes; the sections below take
@@ -116,25 +116,18 @@ this document that ages, so re-run both before trusting the date on it.
 Git-only. The package is not on PyPI.
 
 ```sh
-uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket"
+uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket@v0.2.0"
 ```
 
 Requires Python 3.12 or later and `mcp` 1.8.0 or later, the first release
 with `SessionMessage`; developed against 2.2.0.
 
-**Install from `main`, not from the `v0.1.0` tag.** The tag was cut on
-2026-09-19 and has not moved since, deliberately, because moving a published
-tag costs anyone who already fetched it. Many commits have landed under the
-same `0.1.0` version string since, and they are not cosmetic: the tag predates
-the connection cap, the OpenBSD peer-credential fix, the `cleanup_socket`
-guard, the single-identity change and the client transport. No count is given
-here, because the distance grows with every commit while the tag's content
-does not, so any figure printed in this file is stale by the next commit;
-`git rev-list --count v0.1.0..main`, and the same command plus `-- src/`,
-measure it at any time. Its `serve_unix` still takes `server_name`
-and `server_version`, which this version removed. The unpinned `git+https`
-line above resolves the default branch and is therefore current; pinning to
-the tag is not.
+Pin a tag rather than `main`. The default branch moves between releases, and
+a dependency that resolves differently tomorrow is a build that cannot be
+reproduced. Do not install `v0.1.0`: it predates the connection cap, the
+OpenBSD peer-credential fix, the `cleanup_socket` guard, the single-identity
+change and the client transport, and its `serve_unix` still takes the
+`server_name` and `server_version` arguments that were removed.
 
 ## Serve
 
@@ -420,13 +413,27 @@ socket somewhere shallow there.
 
 ### Starting over an existing socket
 
-A socket file left behind by a killed process is indistinguishable from one
-held by a running server if you only stat it, and the difference decides
-whether removing the file is recovery or sabotage. This asks by connecting: a
-refused connection means the file is stale and it is removed, a successful one
-means the path is in use and `SocketInUse` is raised. Anything else, a timeout
-or a permission error, leaves the question open and is treated as in use,
-because an open question is not license to delete another process's socket.
+A socket file left behind by a killed process has to be told apart from one
+held by a running server, because the difference decides whether removing the
+file is recovery or sabotage. The bind asks first: `bind(2)` refuses every
+occupied path, a live socket, a stale socket file and a regular file alike,
+with `EADDRINUSE` (measured on Linux), so two servers starting together
+cannot both take a path, and there is no check-then-unlink window for the
+loser to slip through. Only after the kernel refuses is the occupant asked
+about, by connecting: a successful connection means the path is in use and
+`SocketInUse` is raised; a refused connection means the file is stale, so it
+is removed and the bind retried once. Anything else, a timeout or a
+permission error, leaves the question open and is treated as in use, because
+an open question is not license to delete another process's socket. A second
+`EADDRINUSE` on the retry means another process took the path in between,
+and that raises `SocketInUse` too.
+
+The unlink on that recovery path is the one window left. Between the probe
+and the unlink, a process able to write in the socket's directory could put a
+different file at the name and have this server remove it. POSIX offers no
+unlink that checks the inode, so the window cannot be closed portably; it is
+bounded by the directory's permissions, which is one reason the socket belongs
+under `$XDG_RUNTIME_DIR`, mode 0700, rather than in `/tmp`.
 
 ## Windows
 
@@ -523,6 +530,8 @@ ported to the current SDK. The framing, the permission mode and the peer check
 are unchanged from the original; the fixes listed under SDK compatibility above
 were needed to make it run against `mcp` 2.x.
 
+The code and documentation are written with the assistance of AI tools.
+
 The tests, run over a real socket rather than a mock: an initialize and
 `tools/list` round trip, the 0600 mode, recovery from a stale socket file left
 by a previous process, refusal to take over a socket another process is still
@@ -551,6 +560,10 @@ of zero or less is refused by both rather than read as unlimited, that closing t
 stream returns even with a full queue, that `receive()` drains the same queue
 as iteration and ends it the way the protocol does, that ten consecutive
 malformed frames end the session while nine followed by a good one do not,
+that a deeply nested frame counts as malformed rather than ending the session
+with an internal error, that two servers starting together on one path leave
+one winner with the path's inode unchanged, and that a server taking the path
+during stale recovery is refused,
 that a client which hangs up mid-reply is dropped at DEBUG rather than logged
 as a handler crash, in three disconnect shapes over a Unix socket and two over
 loopback, one reaching the read side and one the write side, that a connection
@@ -592,6 +605,9 @@ end of stream on macOS, FreeBSD and OpenBSD over a Unix socket, and on FreeBSD
 and OpenBSD over TCP as well. Where the reply is end of stream, the `unread`
 shape reaches no hangup path, so the tests drop it there by a list of measured
 platforms rather than letting it pass with nothing exercised.
+
+The bind-first takeover in 0.2.0 is measured on Linux only so far: no row
+above has run it, and a row here means a run, so none is claimed for it.
 
 | platform | verified on | what it establishes |
 | --- | --- | --- |
@@ -797,6 +813,15 @@ write into the closed socket, a read that sees the reset, the close. A client
 framing with `Content-Length` headers, as the Language Server Protocol does,
 gets one warning naming the framing this transport expects and the session
 ends, rather than a decode error per frame.
+
+A malformed frame is logged at ERROR and dropped, and no JSON-RPC error reply
+is sent for it. That matches the SDK's stdio transport in the release this
+package is built against, whose dispatcher logs a deserialize failure and
+returns without answering, so a client sees the same silence on both
+transports. A peer that keeps sending them is cut off: ten consecutive
+malformed frames end the session, and a message nested deeper than the
+interpreter's recursion limit counts as one of them rather than crashing the
+reader.
 
 `UDSWriteStream.send` raises `anyio.BrokenResourceError` when the peer has
 gone, because that is the type the SDK's dispatcher recognizes as a closed

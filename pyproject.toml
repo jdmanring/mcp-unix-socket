@@ -1,6 +1,6 @@
 [project]
 name = "mcp-unix-socket"
-version = "0.1.0"
+version = "0.2.0"
 description = "Serve a Model Context Protocol server over a Unix domain socket"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -44,8 +44,8 @@ packages = ["src/mcp_unix_socket"]
 
 # The sdist defaults to every file in the tree that is not otherwise excluded,
 # and it does not read .gitignore, so an untracked local file ships. Measured
-# 2026-09-25: `.claude/settings.local.json`, which the global gitignore covers
-# and which git does not track, was in the sdist and in no other artifact. The
+# 2026-09-25: a local settings file the global gitignore covers and which git
+# does not track was in the sdist and in no other artifact. The
 # explicit include list is what the wheel already does implicitly by naming one
 # package, so this keeps the two from drifting apart again.
 [tool.hatch.build.targets.sdist]
@@ -56,6 +56,7 @@ include = [
     # as where the throughput figures come from. A distribution whose README
     # cites a file it does not carry sends the reader looking for nothing.
     "/benchmarks",
+    "/AGENTS.md",
     "/CHANGELOG.md",
     "/CONTRIBUTING.md",
     "/LICENSE",
@@ -139,7 +140,7 @@ show_missing = true
 asyncio_mode = "auto"
 
 [tool.pyright]
-# Serena's Python language server runs Pyright for diagnostics, and without
+# The editor's Python language server runs Pyright for diagnostics, and without
 # this it resolves against an environment holding none of the project's
 # dependencies: every import in `_streams.py` reported "could not be resolved"
 # while mypy, pointed at the venv, was clean.

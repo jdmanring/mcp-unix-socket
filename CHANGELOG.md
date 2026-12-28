@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-28
+
+- The README's section on starting over an existing socket described the
+  check-then-unlink sequence that the path-race fix above removed, so the
+  public instructions contradicted the code shipped in the same release. It
+  now describes the bind-first sequence, and it states the one window that
+  remains in it: between the liveness probe and the unlink on the stale
+  recovery path, bounded by the socket directory's permissions, which is one
+  reason the socket belongs under `$XDG_RUNTIME_DIR` rather than in `/tmp`.
+
+- Malformed frames are documented, which no public text stated: a malformed
+  frame is logged at ERROR and dropped with no JSON-RPC error reply, which is
+  also what the SDK's stdio transport does in 2.2.0, and ten consecutive ones
+  end the session. A reader who expected a `-32700` reply had no way to learn
+  the behavior from this repository.
+
+- The Install section pins a release tag rather than telling readers to take
+  `main`, which was the right instruction only while no current tag existed.
+  A dependency that resolves differently tomorrow is a build that cannot be
+  reproduced.
+
+- The README states that the code and documentation are written with the
+  assistance of AI tools.
+
 - Two servers starting together on one path did not collide: the second took
   the path and the first kept serving with none. The bind was left to
   `asyncio.start_unix_server(path=...)`, which removes any socket file
@@ -77,9 +101,9 @@
   install line is not repeated there, only linked, since a command kept in two
   places is the shape that drifted in this file twice already.
 
-- The README cited an internal note by filename as the record
-  of its competitive-position search. No reader of this repository can open
-  that path, so the citation was a dead end in a public document: it asked a
+- The README cited an internal note by filename as the record of its
+  competitive-position search. No reader of this repository can open that
+  path, so the citation was a dead end in a public document: it asked a
   reader to trust a file they cannot see. The paragraph now carries the
   one-line command that reproduces the PyPI check, which was run and returns
   404 for all three candidate names as stated.
@@ -176,7 +200,8 @@
   one being a spread from one machine and the other growing with every commit.
 
 - Documentation claims the tree had outgrown are corrected. The Install
-  section's tag distance, the collected test count in the local notes, the
+  section's tag distance, the collected test count in the project's local
+  instruction file, the
   coverage figures and the line they named as never executed, and the
   `UDSReadStream` entry's silence about `receive()`. Socket activation now
   says that `max_connections` stays the transport's, since a manager's backlog

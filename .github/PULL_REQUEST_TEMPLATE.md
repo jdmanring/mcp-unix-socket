@@ -12,7 +12,7 @@ One paragraph: the change and why.
 - [ ] A new test's guard shows as executed in
       `uv run --with pytest-cov pytest -q --cov=mcp_unix_socket --cov-report=term-missing`.
       A test named for a guard can drive a different copy of it, or none.
-- [ ] Platform-specific code has been exercised on the relevant guest
-      (`the Windows guest`, `the macOS guest`, `the FreeBSD guest`, `the OpenBSD guest`); see the maintainer's local notes
+- [ ] Platform-specific code has been exercised on the platform it targets;
+      the README's platform verification section records what has run where
 - [ ] `CHANGELOG.md` mentions the change under the current heading
 - [ ] README updated if the public API changed
