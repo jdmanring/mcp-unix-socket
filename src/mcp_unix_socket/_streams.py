@@ -171,6 +171,14 @@ class UDSReadStream:
                     UnicodeDecodeError,
                     TypeError,
                     ValueError,
+                    # Depth past sys.getrecursionlimit() is the one malformed
+                    # frame the JSON parser answers with RecursionError rather
+                    # than JSONDecodeError, and it is a RuntimeError subclass.
+                    # Outside this tuple it reached the outer handler as an
+                    # "unexpected error" and logged an internal crash for a
+                    # peer's hostile frame. Counted here, it is one more bad
+                    # frame and the ten-frame cutoff ends the session.
+                    RecursionError,
                 ) as e:
                     logger.error("failed to deserialize MCP message: %s", e)
                     consecutive_failures += 1
