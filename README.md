@@ -14,10 +14,10 @@ names the user before a message is read.
 [![Release](https://img.shields.io/github/v/release/jdmanring/mcp-unix-socket)](https://github.com/jdmanring/mcp-unix-socket/releases)
 [![License: Apache-2.0](https://img.shields.io/github/license/jdmanring/mcp-unix-socket)](LICENSE)
 
-**State:** 0.2.1, from the release tag (not on PyPI). Works today. Not yet
-run on macOS and OpenBSD: the bind-first takeover is measured on Linux and
-FreeBSD only. Windows uses a token-guarded loopback port. See
-[docs/status.md](docs/status.md).
+**State:** 0.2.1, from the release tag (not on PyPI). The suite passes on
+Linux, macOS, FreeBSD, OpenBSD and Windows. The bind-first takeover is measured
+on Linux and FreeBSD, and the macOS and OpenBSD rows predate it. Windows uses a
+token-guarded loopback port. See [docs/status.md](docs/status.md).
 
 | You want to | Go to |
 | --- | --- |

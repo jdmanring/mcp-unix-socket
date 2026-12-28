@@ -38,7 +38,7 @@ client's reader costs that one call, not the connection.
 
 Every open connection costs the serving process two descriptors: the accepted
 socket and the asyncio transport's. Measured at 2.00 per connection on
-Linux 3.13, so an uncapped listener can be run out of descriptors by any
+Linux, CPython 3.13, so an uncapped listener can be run out of descriptors by any
 process running as the same user, which the peer-uid check cannot prevent
 because the process is that user.
 

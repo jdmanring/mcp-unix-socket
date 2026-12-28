@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- `docs/status.md` claimed no verification row had run the bind-first takeover,
+  one line above the FreeBSD row recording that run. The paragraph now says
+  both rows carry it and names the three that predate it. The Linux row cites
+  the 2026-12-28 run on kernel 7.3.9 at `a07c668` (72 passed, 1 skipped), and
+  the FreeBSD row separates its two runs' pass counts instead of mixing them
+  in one cell.
+
+- `docs/limits.md` said "Measured at 2.00 per connection on Linux 3.13",
+  which reads as a kernel version. 3.13 is the CPython release; the sentence
+  now says so.
+
+- The README's State block read "Not yet run on macOS and OpenBSD", which a
+  reader takes as the package being unverified there. The suite passes on all
+  five platforms; only the bind-first takeover is unrecorded on macOS and
+  OpenBSD, and the sentence now says that.
+
 ## 0.2.1 - 2026-12-28
 
 - The README is now a front page of about 1,050 words, and the reference
