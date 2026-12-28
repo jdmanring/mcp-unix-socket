@@ -211,7 +211,7 @@
   stale by the next commit, including this one.
 
   The test count is dropped rather than corrected. It had been fixed three
-  times, and the README stopped carrying it in `3c9a40a` for the same reason:
+  times, and the README stopped carrying it in `4d94c2c` for the same reason:
   the number is a property of the tree, and prose in an always-loaded file
   cannot track a tree. The command block now names the property that matters,
   that a skip beyond the platform-shaped ones is a gap.
