@@ -139,11 +139,15 @@ asyncio.run(main())
 Put the socket under `$XDG_RUNTIME_DIR` (`/run/user/<uid>`), not in `/tmp`.
 That directory is a tmpfs owned by you, mode 0700, so no other user can create
 an entry in it. `/tmp` is mode 1777: every local user may create files there.
-That lets another user put a file at your socket's name, which your server then
-finds, probes, and treats as stale, so the recovery path removes a file in a
-directory they can write to. [docs/security.md](docs/security.md) describes the
-window that leaves open. The `/tmp` fallback in the example above is for a
-machine with no `XDG_RUNTIME_DIR` set, which is not a normal desktop login.
+Its sticky bit then stops you deleting what another user owns, so a squatter's
+entry at your socket's name makes the bind fail, the recovery path cannot
+remove it, and the server refuses to start with `could not remove stale socket
+file` instead of serving. The cost there is denial of startup, not exposure:
+your socket's own mode 0600 still keeps other users off it. A world-writable
+directory without the sticky bit is worse, and
+[docs/security.md](docs/security.md) describes the window that opens. The
+`/tmp` fallback in the example above is for a machine with no
+`XDG_RUNTIME_DIR` set, which is not a normal desktop login.
 
 ## If it fails
 

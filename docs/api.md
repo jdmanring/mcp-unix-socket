@@ -110,9 +110,11 @@ answers both, but discover is version-gated, and both refusals are the gate
 working rather than a fault: sent with no
 `io.modelcontextprotocol/protocolVersion` envelope it is a legacy peer and gets
 `-32601`, and sent stamped with an older version it gets `-32022` naming the
-versions the server does support. Driving it by hand needs the whole envelope
-under `params._meta`: protocolVersion, clientInfo and clientCapabilities. The
-legacy handshake below is shorter to type and is the one a probe wants:
+versions the server does support. Driving it by hand needs the envelope under
+`params._meta`: protocolVersion and clientCapabilities are required, and
+clientInfo is not. Measured: without clientInfo the server returns a
+DiscoverResult, and without clientCapabilities it answers `-32602` naming that
+key. The legacy handshake below is shorter to type and is the one a probe wants:
 
 ```sh
 printf '%s\n' \

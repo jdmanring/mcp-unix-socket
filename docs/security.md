@@ -72,3 +72,9 @@ different file at the name and have this server remove it. POSIX offers no
 unlink that checks the inode, so the window cannot be closed portably; it is
 bounded by the directory's permissions, which is one reason the socket belongs
 under `$XDG_RUNTIME_DIR`, mode 0700, rather than in `/tmp`.
+
+Where the directory carries the sticky bit, `/tmp` among them, that removal
+fails instead, because it is not your file to delete: the log line
+`could not remove stale socket file` appears and the startup is refused. On
+such a directory a squatter costs you the ability to start, not a file of
+theirs removed, and your socket's own mode 0600 still keeps them off it.

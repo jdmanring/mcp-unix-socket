@@ -71,9 +71,10 @@ Its quick-start complaint was not repeated, which is the closest this test gets
 to saying a fix worked. It named three hard places, and one of the three was
 acted on:
 
-- **The failure table**, 13 rows, "overwhelms someone trying to diagnose their
-  first issue". A lead-in now names the two rows that account for most first
-  failures. The table itself stays: it is scanned by message, which is what a
+- **The failure table**, which the reader called thirteen rows and is eleven,
+  "overwhelms someone trying to diagnose their first issue". The number was
+  copied from the reader here without counting it, and a later audit caught
+  that. A lead-in now names the two rows that account for most first failures. The table itself stays: it is scanned by message, which is what a
   person in front of an error does.
 - **The socket-location paragraph**, still the hardest, "because it requires
   understanding Unix filesystem semantics". Accepted as the subject's own
@@ -102,6 +103,20 @@ audit could not settle was settled here by probe: `docs/api.md` had called
 `2025-03-26` the SDK's negotiated default, where this tree's SDK reports
 `2026-07-28` as its latest and answers `server/discover` only to a request
 stamped with the modern version.
+
+A second audit, run after those fixes, returned FIX-FIRST on three, and all
+three were wrong in text written during this same day's work:
+
+- The README's `/tmp` paragraph said a squatter's file would be deleted by the
+  recovery path. `/tmp` is mode 1777 with the sticky bit, so the unlink raises
+  and the startup is refused instead. The page, and `docs/security.md` beside
+  it, now give denial of startup as the cost.
+- `docs/api.md` listed `clientInfo` as required in the discover envelope. It is
+  optional; `clientCapabilities` is not. Settled by probe: without the first a
+  `DiscoverResult` comes back, without the second the server answers `-32602`.
+- This record said the failure table has thirteen rows. It has eleven. The
+  number came from a reader and was not counted, which is the one mistake in
+  this record that a rule already here would have caught.
 
 ## What to run again, and when
 

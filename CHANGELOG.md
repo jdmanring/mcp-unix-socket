@@ -33,6 +33,13 @@
   the server does support. Both were measured over a real socket, and the page
   now gives them, with the envelope a hand-driven discover needs.
 
+- Two more corrections, from a second audit of the same pages. The README said
+  a squatter's file in `/tmp` would be deleted by the stale-recovery path;
+  `/tmp` has the sticky bit set, so the unlink fails and startup is refused
+  instead, which `docs/security.md` now says too. And `docs/api.md` listed
+  `clientInfo` among the envelope keys discover requires, where only
+  `protocolVersion` and `clientCapabilities` are.
+
 ## 0.2.2 - 2026-12-28
 
 - The two Windows CI legs failed their first real run, after publication, on
