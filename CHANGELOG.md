@@ -40,6 +40,13 @@
   `clientInfo` among the envelope keys discover requires, where only
   `protocolVersion` and `clientCapabilities` are.
 
+- The pull request template listed the checks a change must pass and omitted
+  both mypy passes, including the `--platform win32` one whose absence failed
+  the Windows legs twice. It now names them, with the reason a native run
+  cannot see those errors. The bug report template asked for the reproduction
+  from "the README's `socat` example", which the README does not contain; the
+  example is in `docs/api.md`.
+
 ## 0.2.2 - 2026-12-28
 
 - The two Windows CI legs failed their first real run, after publication, on

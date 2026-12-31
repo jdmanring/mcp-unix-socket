@@ -5,6 +5,11 @@ One paragraph: the change and why.
 ## Checks
 
 - [ ] `uv run ruff check .` reports no findings
+- [ ] `uv run mypy` reports no issues
+- [ ] `uv run --no-project mypy --platform win32 --config-file pyproject.toml src/mcp_unix_socket`
+      reports no issues. The Windows stubs lack the POSIX-only members this package
+      names, so a native run cannot see those errors, and both Windows CI legs failed
+      on exactly that after the first real run
 - [ ] `uv run pytest -q` passes locally with only the platform-shaped skips:
       3.13 skips the `icacls` test alone, 3.12 skips that and the
       `cleanup_socket` guard, whose event loop does not name that parameter.
