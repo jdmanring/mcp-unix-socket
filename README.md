@@ -147,6 +147,10 @@ machine with no `XDG_RUNTIME_DIR` set, which is not a normal desktop login.
 
 ## If it fails
 
+Most first failures are one of the first two rows: a folder that is not a uv
+project yet, or a script run under the system Python instead of through
+`uv run`. Find your message in the left column.
+
 | You see | Why | Do this |
 | --- | --- | --- |
 | `No pyproject.toml found` on `uv add` | the folder is not a uv project yet | run `uv init` first, then the `uv add` line |

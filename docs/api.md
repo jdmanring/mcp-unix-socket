@@ -103,8 +103,16 @@ placeholder for the string the server was started with, not a default:
 If the socket is absent, `socat` exits non-zero at once and the client reports
 the server as failed to start, which is the behavior you want. To check a
 server by hand without a client, send the three opening messages. The
-`protocolVersion` here is illustrative; the SDK's negotiated default is
-`2025-03-26`, and any version the server accepts is fine for a probe:
+`protocolVersion` here is illustrative, and this drives the legacy handshake.
+The SDK's current era is `2026-07-28` (its `LATEST_PROTOCOL_VERSION`), whose
+first request is `server/discover` rather than `initialize`. This listener
+answers both, but discover is version-gated, and both refusals are the gate
+working rather than a fault: sent with no
+`io.modelcontextprotocol/protocolVersion` envelope it is a legacy peer and gets
+`-32601`, and sent stamped with an older version it gets `-32022` naming the
+versions the server does support. Driving it by hand needs the whole envelope
+under `params._meta`: protocolVersion, clientInfo and clientCapabilities. The
+legacy handshake below is shorter to type and is the one a probe wants:
 
 ```sh
 printf '%s\n' \

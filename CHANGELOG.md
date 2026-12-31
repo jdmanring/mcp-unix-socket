@@ -4,7 +4,7 @@
 
 - The README's Quick start left three lines unexplained: why `serve_unix` runs
   as a task, why the loop waits for the socket file, and why the task is
-  cancelled at the end. Each now has a sentence. The socket-location note says
+  canceled at the end. Each now has a sentence. The socket-location note says
   what `/tmp`'s mode 1777 costs, rather than only that the socket belongs
   elsewhere.
 
@@ -12,7 +12,7 @@
   find the process. `fuser <path>` prints its pid, and `AGENTS.md` gives
   `lsof -U` for a system without psmisc.
 
-- `CONTRIBUTING.md` had no map from a behaviour to the file that holds it, so a
+- `CONTRIBUTING.md` had no map from a behavior to the file that holds it, so a
   reader changing one had to read all five. It has one now, and it names the
   duplicated checks, because a test named for a guard must show the guard's
   lines executed in the file the guard lives in.
@@ -24,6 +24,14 @@
   gave `receive()` and `async for` as interchangeable where they end on
   different exceptions. `docs/logging.md` gave the loopback session-error line
   as colon-joined, which only the Unix listener's is.
+
+- `docs/api.md` called `2025-03-26` the SDK's negotiated protocol default. The
+  `mcp` this tree installs reports `2026-07-28` as its latest, and answers
+  `server/discover` only to a request stamped with that version in
+  `params._meta`: sent without the stamp it is a legacy peer and gets
+  `-32601`, and sent with an older stamp it gets `-32022` naming the versions
+  the server does support. Both were measured over a real socket, and the page
+  now gives them, with the envelope a hand-driven discover needs.
 
 ## 0.2.2 - 2026-12-28
 
