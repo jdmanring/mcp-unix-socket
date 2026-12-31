@@ -14,10 +14,15 @@ names the user before a message is read.
 [![Release](https://img.shields.io/github/v/release/jdmanring/mcp-unix-socket)](https://github.com/jdmanring/mcp-unix-socket/releases)
 [![License: Apache-2.0](https://img.shields.io/github/license/jdmanring/mcp-unix-socket)](LICENSE)
 
-**State:** 0.2.2, from the release tag (not on PyPI). The suite passes on
-Linux, macOS, FreeBSD, OpenBSD and Windows. The bind-first takeover is measured
-on Linux and FreeBSD, and the macOS and OpenBSD rows predate it. Windows uses a
-token-guarded loopback port. See [docs/status.md](docs/status.md).
+**State:** 0.2.2, from the release tag (not on PyPI). Nothing is known broken:
+the suite passes on Linux, macOS, FreeBSD, OpenBSD and Windows. What is
+incomplete is measurement, not function. The bind-first takeover has been run
+on Linux and FreeBSD only, so the macOS and OpenBSD rows in
+[docs/status.md](docs/status.md) were recorded before it and are silent about
+it. Windows runs a token-guarded loopback port rather than a socket, so the
+Unix path is not what is exercised there. A status row older than a change
+measures nothing about that change, and reading one as a clearance is how a
+platform defect ships.
 
 | You want to | Go to |
 | --- | --- |
@@ -102,13 +107,20 @@ async def main():
 
     server.add_request_handler("tools/list", types.PaginatedRequestParams, handle_list_tools)
 
+    # serve_unix returns only when it is cancelled, so it runs beside the client
+    # as a task rather than being awaited here.
     task = asyncio.create_task(serve_unix(server, SOCKET))
-    while not os.path.exists(SOCKET):  # the bind is inside the task
+
+    # The bind happens inside that task, so the file appears a moment after it
+    # starts. Connecting before the file exists raises FileNotFoundError.
+    while not os.path.exists(SOCKET):
         await asyncio.sleep(0.01)
 
     async with Client(open_local_transport(SOCKET)) as client:
         print(await client.list_tools())
 
+    # The client has finished. Without this the server keeps the process alive
+    # forever, because nothing else cancels it.
     task.cancel()
 
 
@@ -129,8 +141,14 @@ asyncio.run(main())
    its own, and the `socat` bridge that lets an existing stdio client reach the
    socket.
 
-Put the socket under `$XDG_RUNTIME_DIR` (`/run/user/<uid>`), not in `/tmp`:
-that directory is a tmpfs owned by you with mode 0700.
+Put the socket under `$XDG_RUNTIME_DIR` (`/run/user/<uid>`), not in `/tmp`.
+That directory is a tmpfs owned by you, mode 0700, so no other user can create
+an entry in it. `/tmp` is mode 1777: every local user may create files there.
+That lets another user put a file at your socket's name, which your server then
+finds, probes, and treats as stale, so the recovery path removes a file in a
+directory they can write to. [docs/security.md](docs/security.md) describes the
+window that leaves open. The `/tmp` fallback in the example above is for a
+machine with no `XDG_RUNTIME_DIR` set, which is not a normal desktop login.
 
 ## If it fails
 
@@ -139,7 +157,7 @@ that directory is a tmpfs owned by you with mode 0700.
 | `No pyproject.toml found` on `uv add` | the folder is not a uv project yet | run `uv init` first, then the `uv add` line |
 | `No module named 'mcp'` on `python ping.py` | uv installed into the project's environment, not the system Python | run `uv run python ping.py` |
 | uv refuses the Python interpreter | Python is older than 3.12 | install 3.12 or later, or run `uv python install 3.12` |
-| `already being served by another process` | something is listening on that path | stop it, or choose another path |
+| `already being served by another process` | something is listening on that path | `fuser <path>` prints its pid; stop that process, or choose another path |
 | `socket path is ... bytes` | the path is longer than the kernel's socket address holds | use a shorter directory |
 | `abstract-namespace socket names are not supported` | the path began with a NUL byte | pass a filesystem path |
 | `read limit exceeded, ending session` | a message was larger than the reading side's ceiling, 32 MiB by default | raise `max_message_bytes` on both sides, or use `open_local_transport`, which applies one value to both ([docs/limits.md](docs/limits.md)) |

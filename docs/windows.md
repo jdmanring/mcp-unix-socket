@@ -35,12 +35,18 @@ before any file is written. They are not ignored: a silently dropped
 boundary was in place that the loopback transport does not implement.
 
 The port is written to `<endpoint>.port` and the secret to `<endpoint>.token`,
-both beside the endpoint path, so the endpoint's directory has to exist and be
-writable by the serving user. A client that finds no `.port` file raises
-`FileNotFoundError` naming the path it looked for, which is also what a stopped
-server looks like. Nothing is listened on a path where the write failed: the
-startup raises `PermissionError` rather than serving a token under inherited
-permissions.
+both beside the endpoint path. That directory is created if it is missing, so
+the only requirement is that the serving user can write under it. A client that
+finds no `.port` file raises `FileNotFoundError` naming the path it looked for,
+which is also what a stopped server looks like. Nothing is listened on a path
+where the write failed: the startup raises `PermissionError` rather than
+serving a token under inherited permissions.
+
+A client does not pass the secret here. `open_local_connection` and
+`open_local_transport` read `<endpoint>.token` themselves, so an `auth_token`
+argument is inert on this transport, where the file already carries it. The
+same argument is sent as the token line on the Unix transport, which is why
+[api.md](api.md) shows it there.
 
 The loopback server is `serve_loopback`, a function in its own right rather
 than a branch inside `serve_local`, so the tests exercise the token handshake

@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- The README's Quick start left three lines unexplained: why `serve_unix` runs
+  as a task, why the loop waits for the socket file, and why the task is
+  cancelled at the end. Each now has a sentence. The socket-location note says
+  what `/tmp`'s mode 1777 costs, rather than only that the socket belongs
+  elsewhere.
+
+- Both failure tables said "stop it" for `SocketInUse` without saying how to
+  find the process. `fuser <path>` prints its pid, and `AGENTS.md` gives
+  `lsof -U` for a system without psmisc.
+
+- `CONTRIBUTING.md` had no map from a behaviour to the file that holds it, so a
+  reader changing one had to read all five. It has one now, and it names the
+  duplicated checks, because a test named for a guard must show the guard's
+  lines executed in the file the guard lives in.
+
+- `docs/windows.md` said the endpoint's directory must exist, where the code
+  creates it when missing, and said nothing about an `auth_token` argument
+  being inert on the loopback transport. `docs/api.md` omitted the
+  `ValueError` that `serve_loopback` raises for a zero connection cap, and
+  gave `receive()` and `async for` as interchangeable where they end on
+  different exceptions. `docs/logging.md` gave the loopback session-error line
+  as colon-joined, which only the Unix listener's is.
+
 ## 0.2.2 - 2026-12-28
 
 - The two Windows CI legs failed their first real run, after publication, on

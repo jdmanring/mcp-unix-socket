@@ -35,6 +35,26 @@ the platform it targets, not only on the one it was written on: this package
 has shipped defects that every Linux run passed, and the Platform verification
 section of [docs/status.md](docs/status.md) records which class of claim that is.
 
+## Where the code is
+
+Five files under `src/mcp_unix_socket`, and the seam between them is the design:
+
+| You are changing | File |
+|---|---|
+| the wire format: newline-delimited frames, the read and write streams | `_streams.py` |
+| which uid is on the other end of a connected socket, and how each platform answers | `_peercred.py` |
+| the Unix listener: the socket file's life, the peer check, the connection cap | `_serve.py` |
+| the cross-platform entry, the loopback fallback, and the client half | `_local.py` |
+| what is exported | `__init__.py` |
+
+`_streams.py` is the only file the SDK's stream contract touches, and it knows
+nothing about peers or socket files. `serve_unix` hands `server.run` a stream
+pair, and everything after that is the SDK's.
+
+Two listeners carry their own copy of several checks, so a test named for a
+guard must show the guard's lines executed in the file the guard lives in. A
+test has driven the other copy, or none, before.
+
 ## Style
 
 Match the existing code. Both `_serve.py` and `_local.py` prefer explaining

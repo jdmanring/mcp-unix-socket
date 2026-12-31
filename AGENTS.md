@@ -113,7 +113,7 @@ that stops on its own, or on `Ctrl-C`, removes its own socket file.
 | `No pyproject.toml found` on `uv add` | the folder is not a uv project yet | run `uv init` first |
 | `No module named 'mcp'` on `python file.py` | the file ran under the system Python, not the project environment | run it as `uv run python file.py` |
 | uv refuses the Python interpreter | Python is older than 3.12 | install 3.12 or later, or run `uv python install 3.12` |
-| `already being served by another process` | another process is listening on that path | stop it, or choose a different path |
+| `already being served by another process` | another process is listening on that path | `fuser <path>` prints its pid, or `lsof -U | grep <path>` where psmisc is absent; stop that process, or choose a different path |
 | `socket path is ... bytes` | the path is longer than `sun_path` carries: 107 bytes on Linux, 103 on macOS and the BSDs | use a shorter directory |
 | `abstract-namespace socket names are not supported` | the path began with a NUL byte | pass a filesystem path |
 | `read limit exceeded, ending session` | a frame was larger than the reading side's ceiling, 32 MiB by default | raise `max_message_bytes` on both sides, or use `open_local_transport`, which applies one value to both |

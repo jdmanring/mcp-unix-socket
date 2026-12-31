@@ -43,6 +43,11 @@ page as missing or unreadable.
 
 ## Provenance
 
+Line numbers above are as they stood on the audit date. The README grew by five
+lines the same day, when two of the reader's own findings were fixed there, so
+a citation into it now points a few lines above its subject; the code text is
+quoted beside each one so the claim can still be settled at the file.
+
 The reader's report reached this session through the `studio-manager` session,
 as the score and the three citations above. The answers were then checked here
 against the files, which is the part that can be re-checked. The three checks

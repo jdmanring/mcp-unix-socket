@@ -27,7 +27,8 @@ uids, and a failed session logs an error with the traceback.
 | ERROR | `read limit exceeded, ending session: the peer sent a line longer than this connection's N-byte ceiling...` | An inbound frame passed `max_message_bytes`; the session ends. |
 | ERROR | `refusing connection, <reason>` | The peer's uid could not be read, or there is no socket to ask. The connection is refused. |
 | ERROR | `peer verification failed: <exception>` | Reading the peer credential raised `OSError`. The connection is refused. |
-| ERROR | `session error: <traceback>` | On both transports: the SDK raised out of `Server.run` for one session, which ends while the listener keeps serving. |
+| ERROR | `session error: <traceback>` | The Unix listener: the SDK raised out of `Server.run` for one session, which ends while the listener keeps serving. |
+| ERROR | `session error`, with the traceback on the lines below | The loopback listener, which formats the same event with `logger.exception`. The text is not colon-joined there, so do not match on `session error:` to catch both. |
 | ERROR | `could not remove stale socket file: <exception>` | The stale-removal path could not unlink, so startup fails. |
 | ERROR | `failed to send MCP message: <exception>` | A write failed for a reason other than the peer having gone. |
 | ERROR | `error closing UDS write stream: <exception>` | The write stream's close raised. |

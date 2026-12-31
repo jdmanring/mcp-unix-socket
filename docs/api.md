@@ -188,7 +188,7 @@ Everything in `__all__`, so nothing exported here is undocumented.
 |---|---|
 | `open_local_connection(endpoint, ...)` | Connects to a `serve_local` endpoint, whichever transport it landed on. Takes `max_message_bytes`, `auth_token` and `loopback`; returns the raw reader and writer for a caller driving its own transport. |
 | `open_local_transport(endpoint, ...)` | The `mcp.Client` transport for a `serve_local` endpoint, applying one `max_message_bytes` to both directions. |
-| `UDSReadStream`, `UDSWriteStream` | The stream pair the SDK's session is driven with, for a caller wiring its own transport. `UDSReadStream` implements the SDK's `ReadStream` protocol, so `receive()` and `async for` both work and drain the same queue. |
+| `UDSReadStream`, `UDSWriteStream` | The stream pair the SDK's session is driven with, for a caller wiring its own transport. `UDSReadStream` implements the SDK's `ReadStream` protocol, so `receive()` and `async for` both work and drain the same queue. They end differently: `async for` stops on `StopAsyncIteration`, and `receive()` raises `anyio.EndOfStream`. Catch the one that belongs to the call you made. |
 
 ### Asking about the peer
 
@@ -220,6 +220,7 @@ the traceback:
 | `serve_unix` | `ValueError` | `sock` is not an `AF_UNIX` `SOCK_STREAM` socket, `max_connections` is zero or negative, or the path began with a NUL byte. |
 | `serve_unix` | `SocketPathTooLong`, `SocketInUse` | As in the table above. |
 | `serve_local` on Windows | `TypeError` | A Unix-only argument was passed to the loopback transport. |
+| `serve_loopback` | `ValueError` | `max_connections` is zero or negative, refused on the same rule the Unix listener applies. |
 | `serve_loopback` | `PermissionError` | The token file's ACL could not be restricted, so the transport refused to start rather than serve a readable secret. |
 | `open_local_connection`, `open_local_transport` | `FileNotFoundError` | On the loopback transport, no `<endpoint>.port` beside the endpoint. On the Unix transport, no such file at the path at all, which is `FileNotFoundError` rather than the `ConnectionRefusedError` a stale socket file gives. |
 | `peer_uid` | `PeerCredentialUnavailable` | No interface on this platform, or none for this socket. The listener treats it as a refusal. |
