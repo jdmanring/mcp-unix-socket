@@ -10,7 +10,9 @@ from mcp import types
 from mcp.server import Server
 from mcp_unix_socket import serve_unix_forever
 
-server = Server("my-server")
+# Server(name) alone is valid but reports version "" to modern-era clients.
+# See sdk-compatibility.md for why that is easy to lose.
+server = Server("my-server", version="1.2.3")
 
 async def handle_list_tools(_req, _params):
     return types.ListToolsResult(

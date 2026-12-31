@@ -54,10 +54,11 @@ Copy the Quick start block from this repository's README and save it as
 uv run python ping.py
 ```
 
-A test extracts that exact block and executes it, so it cannot have drifted.
-The script runs a server and a client in one process and exits when both are
-done. The socket path goes under `$XDG_RUNTIME_DIR` (`/run/user/<uid>`),
-not `/tmp`.
+`tests/test_public_surface_is_documented.py` extracts that exact block and
+executes it, so it cannot have drifted. You see the tool list, with
+`name='ping'` in it, and the process exits on its own once the client and the
+server are both done. The socket path goes under `$XDG_RUNTIME_DIR`
+(`/run/user/<uid>`), not `/tmp`.
 
 ### Step 3: check a running server by hand
 
@@ -71,7 +72,9 @@ from mcp import types
 from mcp.server import Server
 from mcp_unix_socket import serve_unix_forever
 
-server = Server("my-server")
+# The version is not decoration: Server(name) alone reports version "" to
+# modern-era clients, and nothing raises to say so.
+server = Server("my-server", version="1.2.3")
 
 async def handle_list_tools(_req, _params):
     return types.ListToolsResult(

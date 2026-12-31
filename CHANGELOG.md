@@ -47,6 +47,14 @@
   from "the README's `socat` example", which the README does not contain; the
   example is in `docs/api.md`.
 
+- Both pages that show a server on its own built it as `Server("my-server")`.
+  The SDK defaults that version to the empty string, so the example a reader
+  copies reports a blank version to modern-era clients, and
+  `docs/sdk-compatibility.md` already warned about exactly that trap. Measured
+  on the released package: version-less reports `'version': ''`, and passing one
+  reports the value. `AGENTS.md` and `docs/api.md` now pass one, and `AGENTS.md`
+  says what a successful quick start prints and names the test that runs it.
+
 ## 0.2.2 - 2026-12-28
 
 - The two Windows CI legs failed their first real run, after publication, on
