@@ -16,9 +16,8 @@ assignees: ""
 
 ## Reproduction
 
-The smallest reproduction, ideally the three opening messages from the
-README's `socat` example or a Python snippet using
-`open_local_connection`.
+The smallest reproduction: the three opening messages from the `socat`
+example in `docs/api.md`, or a Python snippet using `open_local_connection`.
 
 ## Expected
 
