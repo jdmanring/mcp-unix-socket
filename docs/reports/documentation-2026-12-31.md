@@ -86,6 +86,38 @@ acted on:
   Splitting a four-line answer onto another page costs a reader more than it
   saves.
 
+## Round 3: AGENTS.md alone
+
+An assistant meets this repository at `AGENTS.md`, and no earlier round had
+tested that page by itself: both reading tests supply the README beside it.
+So a third reader got `AGENTS.md` and nothing else, forbidden to open any
+other file, and was asked to act on the page's own claim that "each command
+works by itself".
+
+It raised three complaints. One was false and two were not, which is why this
+record gives answers rather than totals:
+
+- **False: it said the page never says how to stop a server that stays up.**
+  `AGENTS.md:104` says "End the server with `kill %1` when done", and the
+  lines after it say what that leaves behind and how to clear it. Recorded
+  because a finding reads the same whether or not it is right.
+- **Real: it could not tell what a successful run prints.** The page said the
+  script "runs a server and a client in one process and exits when both are
+  done" and never said what appears on the terminal. It now names the tool
+  list and `name='ping'`, which is what the run printed when executed in a
+  folder that had never seen this code, installed from the released tag.
+- **By design: it could not find what a test looks like.** `AGENTS.md` points
+  at `CONTRIBUTING.md` for that, and the reader was forbidden to follow the
+  pointer. That is the test's constraint rather than the page's gap.
+
+Reading the same page against the others turned up a defect no reader named.
+Both pages that show a server on its own built it as `Server("my-server")`,
+and `docs/sdk-compatibility.md` warns in as many words that the SDK defaults
+that version to the empty string, which a modern-era client then reports.
+Measured on the released package: the version-less form reports
+`{'name': 'my-server', 'version': ''}`, and with a version it reports `1.0.0`.
+`AGENTS.md` and `docs/api.md` now pass one.
+
 ## Provenance
 
 Readers ran as subagents in this session on 2026-12-31. Line numbers are as they
