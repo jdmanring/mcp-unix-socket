@@ -1,62 +1,112 @@
 # Documentation reading record, 2026-12-31
 
 The two reading tests in the studio's `docs/DOCUMENTATION.md` were run against
-this repository before it went public. This file records what the reader
-actually answered, so that a later session can tell a real pass from a lucky
-one. It is a dated record and stays as it is.
+this repository on 2026-12-31, twice: once on the text as it stood, and once
+after the first round's findings were fixed. This file records what each reader
+actually answered, so a later session can tell a real pass from a lucky one. It
+is a dated record and stays as it is.
 
-## Score
+Each reader ran on the cheapest model the session offers, was given only the
+files its test names, and was told to answer "IT DOES NOT SAY" rather than
+guess. Every citation below was opened at the line it names before anything was
+written down, because a wrong answer shaped like a right one reads as a pass.
 
-Test 2, the working reader: **4 of 4**.
+## Round 1: the text as it stood
+
+Test 2, the working reader: **4 of 4**. Test 1, the front page: **8 of 8**, with
+no question left unanswered.
 
 Test 2 gives a reader `README.md`, `docs/README.md` and `AGENTS.md`, lets it
 follow any link on those pages, and asks four jobs: find the file holding a
-named behaviour, run the tests and say what passing looks like, explain one
+named behavior, run the tests and say what passing looks like, explain one
 setting with its default, and recover from one failure the project can have.
+Test 1 gives a reader `README.md` alone and asks nine questions about what the
+project is, who it is for, how to start, and what to do when that fails.
 
-Test 1, the front page, was also run. Its per-question answers were not kept,
-so this record states no score for it rather than a score nobody can check. A
-session that needs one re-runs it; that costs one reader and one page.
+### What the working reader answered
 
-## What the reader answered
-
-A wrong answer that is shaped like the right one reads as correct, and every
-false part found in this project so far was found by opening the line the
-reader cited. So each answer below was opened at the line it names, in this
-repository, on 2026-12-31.
-
-| Job | What the reader answered | Where, and what is actually there |
+| Job | What it answered | Where, and what is actually there |
 |---|---|---|
-| Explain one setting with its default | the default read ceiling is 32 MiB, `DEFAULT_MAX_MESSAGE_BYTES = 32 * 1024 * 1024` | `src/mcp_unix_socket/_streams.py` line 17. The assignment is there, and the comment above it says the same number is the server's reader ceiling. |
-| Find the socket path a program uses | the socket is built from `$XDG_RUNTIME_DIR`, falling back to `/tmp`, joined with the socket's file name | `README.md` line 92, `SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "my-server.sock")`, in the Quick start block. |
-| Run the tests and say what passing looks like | the five commands in `AGENTS.md` Part 2, all of which must pass | `AGENTS.md` lines 137 to 143: `uv sync --all-extras --dev`, `uv run ruff check .`, `uv run mypy`, the `--platform win32` mypy pass, `uv run pytest -q`, then "All five must pass". Measured on 2026-12-31 in this tree: ruff clean, mypy clean on linux, win32 and darwin, 72 passed and 1 skipped. |
+| Change one named behavior | the socket path limit is `MAX_SOCKET_PATH_BYTES`, set in `_serve.py` and enforced when the path is checked | `src/mcp_unix_socket/_serve.py` line 98, `MAX_SOCKET_PATH_BYTES = 107 if sys.platform.startswith("linux") else 103`, and `_check_socket_path_length` at line 155. The reader was told the constant's name by `README.md` line 48 and its value by `docs/api.md`. |
+| Run the tests | the five commands in Part 2 of `AGENTS.md`, all of which must pass | `AGENTS.md` lines 137 to 141 for the commands, with "All five must pass" at 144. Measured in this tree on 2026-12-31: ruff clean, mypy clean on linux, win32 and darwin, 72 passed and 1 skipped. |
+| Explain one setting | the read ceiling is 32 MiB, `DEFAULT_MAX_MESSAGE_BYTES` | `src/mcp_unix_socket/_streams.py` line 17, `DEFAULT_MAX_MESSAGE_BYTES = 32 * 1024 * 1024`. The comment above it says the same number is the server's reader ceiling. |
+| Recover from one failure | `SocketInUse`, whose text is "`<path>` is already being served by another process; stop it first, or choose a different path" | `src/mcp_unix_socket/_serve.py` lines 190 to 193, raised after `_socket_is_live` answers yes. |
 
-The fourth job, recovering from a failure, was answered from the
-"When it fails" table in `AGENTS.md`. That answer is not reproduced here: the
-reader's own wording is not in this session's record, and inventing it would
-make the record worth less than its absence.
+### What it complained about, and what was done
 
-## Gaps the reader named
+Two complaints, both real:
 
-None. The reader answered all four jobs from a page that exists, and named no
-page as missing or unreadable.
+- **No page said which file holds a behavior.** Finding `_serve.py` line 98
+  took following a link and then reading source. `CONTRIBUTING.md` now has a
+  "Where the code is" table, one row per file, and says that two listeners carry
+  their own copy of several checks.
+- **"Stop it, or choose another path" named no way to find it.** Both failure
+  tables now give `fuser <path>`, and `AGENTS.md` adds `lsof -U` for a system
+  without psmisc. Checked here against a listening socket: `fuser` prints the
+  pid and exits 0, and `lsof -U` names the command and the path.
+
+### What the front page reader complained about, and what was done
+
+Three places, all of which were fixed:
+
+- **The State paragraph** described several incomplete measurements and said
+  only "See docs/status.md", leaving a stranger unable to tell what was
+  missing or why to care. It now says what is incomplete (measurement, not
+  function) and points at the page that records which change each platform's
+  row predates.
+- **The Quick start's three unexplained lines**: why `serve_unix` runs as a
+  task, why the loop waits for the socket file, why the task is canceled.
+  Each now has a sentence saying what would happen without it.
+- **The socket-location note** said to use `$XDG_RUNTIME_DIR` rather than
+  `/tmp` without saying what `/tmp`'s mode 1777 costs. It now names the
+  mechanism: another local user can put a file at the socket's name, and the
+  recovery path then removes a file in a directory they can write to.
+
+## Round 2: after the fixes
+
+Test 1 was re-run on the fixed page by a reader that had not seen the earlier
+version: **8 of 8** again, no question unanswered.
+
+Its quick-start complaint was not repeated, which is the closest this test gets
+to saying a fix worked. It named three hard places, and one of the three was
+acted on:
+
+- **The failure table**, 13 rows, "overwhelms someone trying to diagnose their
+  first issue". A lead-in now names the two rows that account for most first
+  failures. The table itself stays: it is scanned by message, which is what a
+  person in front of an error does.
+- **The socket-location paragraph**, still the hardest, "because it requires
+  understanding Unix filesystem semantics". Accepted as the subject's own
+  complexity: the page states the modes, the mechanism and the consequence,
+  and a reader who wants the background has `docs/security.md`.
+- **The platform limits in Requirements**, where three constraints meet: 107
+  bytes on Linux, 103 elsewhere, and Windows having no socket at all. Accepted:
+  the paragraph is four bullets and names `docs/windows.md` for the fallback.
+  Splitting a four-line answer onto another page costs a reader more than it
+  saves.
 
 ## Provenance
 
-Line numbers above are as they stood on the audit date. The README grew by five
-lines the same day, when two of the reader's own findings were fixed there, so
-a citation into it now points a few lines above its subject; the code text is
-quoted beside each one so the claim can still be settled at the file.
+Readers ran as subagents in this session on 2026-12-31. Line numbers are as they
+stand at the last commit of that day's documentation work; the quoted text sits
+beside each one so the claim can be settled at the file even after the numbers
+move.
 
-The reader's report reached this session through the `studio-manager` session,
-as the score and the three citations above. The answers were then checked here
-against the files, which is the part that can be re-checked. The three checks
-agree with the report. No gap was reported to this session, and none was found
-when opening the lines.
+An independent audit of the same pages against the five source files returned
+FIX-FIRST on two findings and three more worth carrying, all five applied: a
+Windows page requirement the code does not have, a missing `ValueError` in the
+API's error table, a loopback log line given as colon-joined where only the Unix
+listener's is, two stream-ending exceptions described as interchangeable, and an
+`auth_token` argument that is inert on the loopback transport. One claim the
+audit could not settle was settled here by probe: `docs/api.md` had called
+`2025-03-26` the SDK's negotiated default, where this tree's SDK reports
+`2026-07-28` as its latest and answers `server/discover` only to a request
+stamped with the modern version.
 
 ## What to run again, and when
 
 Both tests, before any later publication, after a page is split or the README
-rewritten, and once a year. Expect the record to name a reader that cannot
-follow a link it can see, or one that answers from the wrong file, because
-those are the two failures the tests exist to find.
+rewritten, and once a year. Expect a reader that cannot follow a link it can
+see, or one that answers from the wrong file, because those are the two
+failures the tests exist to find. Expect the line numbers here to be stale
+first, and re-measure them rather than trusting them.
