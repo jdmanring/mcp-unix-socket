@@ -14,15 +14,10 @@ names the user before a message is read.
 [![Release](https://img.shields.io/github/v/release/jdmanring/mcp-unix-socket)](https://github.com/jdmanring/mcp-unix-socket/releases)
 [![License: Apache-2.0](https://img.shields.io/github/license/jdmanring/mcp-unix-socket)](LICENSE)
 
-**State:** 0.2.2, from the release tag (not on PyPI). Nothing is known broken:
-the suite passes on Linux, macOS, FreeBSD, OpenBSD and Windows. What is
-incomplete is measurement, not function. The bind-first takeover has been run
-on Linux and FreeBSD only, so the macOS and OpenBSD rows in
-[docs/status.md](docs/status.md) were recorded before it and are silent about
-it. Windows runs a token-guarded loopback port rather than a socket, so the
-Unix path is not what is exercised there. A status row older than a change
-measures nothing about that change, and reading one as a clearance is how a
-platform defect ships.
+**State:** 0.2.2 from the release tag, not on PyPI. The suite passes on Linux,
+macOS, FreeBSD, OpenBSD and Windows. What is incomplete is measurement, not
+function: [docs/status.md](docs/status.md) records which change each platform's
+row predates.
 
 | You want to | Go to |
 | --- | --- |
