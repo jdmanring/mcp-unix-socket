@@ -61,6 +61,11 @@
   now its own section beside the document map, and the State line says plainly
   what `docs/status.md` records.
 
+- The README's export list opened with "every name the pages above use is an
+  export", which was false: the code examples also use names from the `mcp`
+  package. It now says what the list is. The AI-assistance sentence has its
+  own section instead of trailing the License paragraph.
+
 ## 0.2.2 - 2026-12-28
 
 - The two Windows CI legs failed their first real run, after publication, on

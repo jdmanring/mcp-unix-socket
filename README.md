@@ -166,11 +166,11 @@ and why a socket at all.
 
 ## Exports
 
-Every name the pages above use is an export: `serve_unix_forever`, `serve_unix`,
-`serve_local`, `serve_loopback`, `open_local_transport`, `open_local_connection`,
-`UDSReadStream`, `UDSWriteStream`, `peer_uid`, `PeerCredentialUnavailable`,
-`SocketInUse`, `SocketPathTooLong`, `DEFAULT_MAX_MESSAGE_BYTES` and
-`default_max_connections()`. [docs/api.md](docs/api.md) gives each one's
+The package's exports, as the pages above name them: `serve_unix_forever`,
+`serve_unix`, `serve_local`, `serve_loopback`, `open_local_transport`,
+`open_local_connection`, `UDSReadStream`, `UDSWriteStream`, `peer_uid`,
+`PeerCredentialUnavailable`, `SocketInUse`, `SocketPathTooLong`,
+`DEFAULT_MAX_MESSAGE_BYTES` and `default_max_connections()`. [docs/api.md](docs/api.md) gives each one's
 arguments and what it does, and every constant in full, including
 `MAX_SOCKET_PATH_BYTES`, `IS_WINDOWS` and `__version__`.
 
@@ -189,4 +189,7 @@ socket is guarded is in [docs/security.md](docs/security.md).
 
 [Apache-2.0](LICENSE). It may be used in a product that is sold, including
 closed-source ones, provided the license text and any notices are kept with it.
+
+## AI assistance
+
 mcp-unix-socket is made with the assistance of AI tools.
