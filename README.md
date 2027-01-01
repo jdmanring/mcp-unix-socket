@@ -167,13 +167,13 @@ and why a socket at all.
 
 ## Exports
 
-The package's exports, as the pages above name them: `serve_unix_forever`,
-`serve_unix`, `serve_local`, `serve_loopback`, `open_local_transport`,
-`open_local_connection`, `UDSReadStream`, `UDSWriteStream`, `peer_uid`,
-`PeerCredentialUnavailable`, `SocketInUse`, `SocketPathTooLong`,
-`DEFAULT_MAX_MESSAGE_BYTES` and `default_max_connections()`. [docs/api.md](docs/api.md) gives each one's
-arguments and what it does, and every constant in full, including
-`MAX_SOCKET_PATH_BYTES`, `IS_WINDOWS` and `__version__`.
+The package exports `serve_unix_forever`, `serve_unix`, `serve_local`,
+`serve_loopback`, `open_local_transport`, `open_local_connection`,
+`UDSReadStream`, `UDSWriteStream`, `peer_uid`, `PeerCredentialUnavailable`,
+`SocketInUse`, `SocketPathTooLong`, `default_max_connections()`,
+`DEFAULT_MAX_MESSAGE_BYTES`, `MAX_SOCKET_PATH_BYTES` and `IS_WINDOWS`.
+[docs/api.md](docs/api.md) gives each one's arguments and what it does, and
+`__version__`, which is public but not an export.
 
 ## Contributing
 

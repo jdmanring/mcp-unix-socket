@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The README's export list said it gave "the package's exports, as the pages
+  above name them" and then named fourteen of the sixteen in `__all__`.
+  `IS_WINDOWS` and `MAX_SOCKET_PATH_BYTES` appeared only in the clause about
+  constants, so a reader could conclude they are not exported. The list names
+  all sixteen now, and says `__version__` is public but not an export.
+
 - The README's State line said "the suite passes on Linux, macOS, FreeBSD,
   OpenBSD and Windows" without saying that most of it skips on Windows, where
   28 of 73 tests carry a Unix-socket skip and `docs/status.md` records 25
