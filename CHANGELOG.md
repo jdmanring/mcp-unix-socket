@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The README Quick start numbered a fourth step that issued no instruction:
+  it said how a real deployment differs, which is a note rather than
+  something to do, so it is a note now. Three sentences beside it were also
+  off: "Most first failures are one of the first two rows" did not agree in
+  number, "let an AI assistant do it" was the wrong verb for a reader
+  choosing a path, and the install step promised uv would "finish with no
+  error" instead of saying what it prints.
+
 - The README's Quick start left three lines unexplained: why `serve_unix` runs
   as a task, why the loop waits for the socket file, and why the task is
   canceled at the end. Each now has a sentence. The socket-location note says

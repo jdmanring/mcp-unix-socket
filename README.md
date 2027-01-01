@@ -23,7 +23,7 @@ on each platform.
 | --- | --- |
 | try it | [Quick start](#quick-start) |
 | fix a problem | [If it fails](#if-it-fails) |
-| let an AI assistant do it | [AGENTS.md](AGENTS.md) |
+| have an AI assistant do it | [AGENTS.md](AGENTS.md) |
 | change the code | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | read the details | [docs/README.md](docs/README.md) |
 
@@ -62,7 +62,7 @@ port; `IS_WINDOWS` reports which transport this platform gets, and
    uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket@v0.2.2"
    ```
 
-   You see uv install the packages and finish with no error. `uv init` makes the
+   You see uv print the packages it added, and no error. `uv init` makes the
    `pyproject.toml` that `uv add` writes into; in a project you already have,
    skip it. Do not pin `v0.1.0`: it predates the connection cap, the OpenBSD
    peer-credential fix, the single-identity change and the client transport.
@@ -120,10 +120,9 @@ asyncio.run(main())
 
    You see the tool list, with `name='ping'` in it.
 
-4. Where a real deployment differs: the server and the client run in separate
-   processes. [docs/api.md](docs/api.md) has the server on its own, the client on
-   its own, and the `socat` bridge that lets an existing stdio client reach the
-   socket.
+In a real deployment the server and the client run in separate processes.
+[docs/api.md](docs/api.md) has the server on its own, the client on its own,
+and the `socat` bridge that lets an existing stdio client reach the socket.
 
 Put the socket under `$XDG_RUNTIME_DIR` (`/run/user/<uid>`), not in `/tmp`.
 That directory is a tmpfs owned by you, mode 0700. `/tmp` is mode 1777, so any
@@ -136,7 +135,7 @@ leaked connection. [docs/security.md](docs/security.md) has the rest. The
 
 ## If it fails
 
-Most first failures are one of the first two rows: a folder that is not a uv
+Most first failures fall in the first two rows: a folder that is not a uv
 project yet, or a script run under the system Python instead of through
 `uv run`. Find your message in the left column.
 
