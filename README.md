@@ -43,7 +43,7 @@ and [docs/windows.md](docs/windows.md) what Windows gets instead.
 ## Requirements
 
 - Python 3.12 or later.
-- `uv`, which the Quick start uses to make the project and install into it.
+- `uv`, which the Quick start uses to create the project and install the package.
 - `mcp` 1.8.0 or later, the first release with `SessionMessage`; developed
   against 2.2.0. `uv add` installs it, so there is nothing to install by hand.
 - A filesystem path the server may bind under, short enough for the kernel's
