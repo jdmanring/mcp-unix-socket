@@ -55,6 +55,12 @@
   reports the value. `AGENTS.md` and `docs/api.md` now pass one, and `AGENTS.md`
   says what a successful quick start prints and names the test that runs it.
 
+- The README's `/tmp` paragraph was twelve lines of sticky-bit detail inside
+  the Quick start. It now gives the cost in four lines and links
+  `docs/security.md`. The export list was a subsection of Requirements and is
+  now its own section beside the document map, and the State line says plainly
+  what `docs/status.md` records.
+
 ## 0.2.2 - 2026-12-28
 
 - The two Windows CI legs failed their first real run, after publication, on

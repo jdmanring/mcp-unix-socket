@@ -16,13 +16,13 @@ names the user before a message is read.
 
 **State:** 0.2.2 from the release tag, not on PyPI. The suite passes on Linux,
 macOS, FreeBSD, OpenBSD and Windows. What is incomplete is measurement, not
-function: [docs/status.md](docs/status.md) records which change each platform's
-row predates.
+function: [docs/status.md](docs/status.md) records what has actually been run
+on each platform.
 
 | You want to | Go to |
 | --- | --- |
 | try it | [Quick start](#quick-start) |
-| repair a problem | [If it fails](#if-it-fails) |
+| fix a problem | [If it fails](#if-it-fails) |
 | let an AI assistant do it | [AGENTS.md](AGENTS.md) |
 | change the code | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | read the details | [docs/README.md](docs/README.md) |
@@ -49,19 +49,8 @@ and [docs/windows.md](docs/windows.md) what Windows gets instead.
   103 elsewhere.
 
 On Windows, which has no Unix socket, `serve_local` falls back to a loopback
-port; `IS_WINDOWS` reports which half this platform gets, and
+port; `IS_WINDOWS` reports which transport this platform gets, and
 [docs/windows.md](docs/windows.md) explains the fallback.
-
-### The names in this README
-
-The README names every export it refers to, so no name is a surprise:
-`serve_unix_forever`, `serve_unix`, `serve_local`, `serve_loopback`,
-`open_local_transport`, `open_local_connection`, `UDSReadStream`,
-`UDSWriteStream`, `peer_uid`, `PeerCredentialUnavailable`, `SocketInUse`,
-`SocketPathTooLong`, `DEFAULT_MAX_MESSAGE_BYTES` and
-`default_max_connections()`. [docs/api.md](docs/api.md) gives each one's
-arguments, what it does, and every constant in full, including
-`MAX_SOCKET_PATH_BYTES`, `IS_WINDOWS` and `__version__`.
 
 ## Quick start
 
@@ -73,7 +62,7 @@ arguments, what it does, and every constant in full, including
    uv add "mcp-unix-socket @ git+https://github.com/jdmanring/mcp-unix-socket@v0.2.2"
    ```
 
-   You see uv install the packages and no error. `uv init` makes the
+   You see uv install the packages and finish with no error. `uv init` makes the
    `pyproject.toml` that `uv add` writes into; in a project you already have,
    skip it. Do not pin `v0.1.0`: it predates the connection cap, the OpenBSD
    peer-credential fix, the single-identity change and the client transport.
@@ -137,17 +126,13 @@ asyncio.run(main())
    socket.
 
 Put the socket under `$XDG_RUNTIME_DIR` (`/run/user/<uid>`), not in `/tmp`.
-That directory is a tmpfs owned by you, mode 0700, so no other user can create
-an entry in it. `/tmp` is mode 1777: every local user may create files there.
-Its sticky bit then stops you deleting what another user owns, so a squatter's
-entry at your socket's name makes the bind fail, the recovery path cannot
-remove it, and the server refuses to start with `could not remove stale socket
-file` instead of serving. The cost there is denial of startup, not exposure:
-your socket's own mode 0600 still keeps other users off it. A world-writable
-directory without the sticky bit is worse, and
-[docs/security.md](docs/security.md) describes the window that opens. The
+That directory is a tmpfs owned by you, mode 0700. `/tmp` is mode 1777, so any
+local user can put a file at your socket's name, and the sticky bit then stops
+the server deleting a file that is not yours: it refuses to start rather than
+serving. Your socket stays mode 0600, so the cost is a failed start, not a
+leaked connection. [docs/security.md](docs/security.md) has the rest. The
 `/tmp` fallback in the example above is for a machine with no
-`XDG_RUNTIME_DIR` set, which is not a normal desktop login.
+`XDG_RUNTIME_DIR` set.
 
 ## If it fails
 
@@ -178,6 +163,16 @@ with the output of `uv run python -c 'import sys, importlib.metadata as m, mcp_u
 answers: the API and every error it raises, the two limits, security, Windows,
 SDK compatibility, lifecycle, what has been run where, throughput, logging,
 and why a socket at all.
+
+## Exports
+
+Every name the pages above use is an export: `serve_unix_forever`, `serve_unix`,
+`serve_local`, `serve_loopback`, `open_local_transport`, `open_local_connection`,
+`UDSReadStream`, `UDSWriteStream`, `peer_uid`, `PeerCredentialUnavailable`,
+`SocketInUse`, `SocketPathTooLong`, `DEFAULT_MAX_MESSAGE_BYTES` and
+`default_max_connections()`. [docs/api.md](docs/api.md) gives each one's
+arguments and what it does, and every constant in full, including
+`MAX_SOCKET_PATH_BYTES`, `IS_WINDOWS` and `__version__`.
 
 ## Contributing
 
