@@ -5,13 +5,15 @@ changing its code. Run the commands as written; each one works by itself.
 
 ## What it is
 
-`mcp-unix-socket` serves a Model Context Protocol (MCP) server over a Unix
-domain socket: one long-lived local server, several clients, access control
-from the socket file's mode and a kernel check of the peer's uid. On Windows,
-which has no Unix sockets, the same call serves on a loopback port guarded by
-a token file. Messages are newline-delimited JSON-RPC, the same framing as
-MCP over stdio, so a plain `socat` bridge turns the socket into a stdio
-server for any MCP client.
+`mcp-unix-socket` serves a Model Context Protocol (MCP) server over a
+Unix domain socket: one long-lived local server, several clients, access
+control from the socket file's mode and a kernel check of the peer's
+uid. On Windows, which has no Unix sockets, the same call serves on a
+loopback port guarded by a token file.
+
+Messages are newline-delimited JSON-RPC, the same framing as MCP over
+stdio, so a plain `socat` bridge turns the socket into a stdio server
+for any MCP client.
 
 It does not fit when the person
 
@@ -102,12 +104,14 @@ printf '%s\n' \
  | socat - UNIX-CONNECT:"${XDG_RUNTIME_DIR:-/tmp}/my-server.sock"
 ```
 
-An initialize result and a tool list come back on stdout. The `protocolVersion`
-is illustrative; any version the server accepts is fine for a probe. End the
-server with `kill %1` when done. That stops it without the cleanup, so the
-socket file is left behind: the next start replaces a leftover socket file,
-and `rm -f "${XDG_RUNTIME_DIR:-/tmp}/my-server.sock"` clears it now. A server
-that stops on its own, or on `Ctrl-C`, removes its own socket file.
+An initialize result and a tool list come back on stdout. The
+`protocolVersion` is illustrative; any version the server accepts is
+fine for a probe. End the server with `kill %1` when done.
+
+That stops it without the cleanup, so the socket file is left behind:
+the next start replaces a leftover socket file, and `rm -f
+"${XDG_RUNTIME_DIR:-/tmp}/my-server.sock"` clears it now. A server that
+stops on its own, or on `Ctrl-C`, removes its own socket file.
 
 ### When it fails
 
@@ -144,8 +148,10 @@ uv run --no-project mypy --platform win32 --config-file pyproject.toml src/mcp_u
 uv run pytest -q
 ```
 
-All five must pass. The second mypy pass checks the Windows stubs, where the
-POSIX-only members this package names do not exist. The native run cannot see
-that, and without it the Windows CI legs fail. Then read CONTRIBUTING.md before opening a pull request:
-a fix comes with a test that fails without it, a line in CHANGELOG.md, and
-any number the prose states held to the code by a test.
+All five must pass. The second mypy pass checks the Windows stubs, where
+the POSIX-only members this package names do not exist. The native run
+cannot see that, and without it the Windows CI legs fail.
+
+Then read CONTRIBUTING.md before opening a pull request: a fix comes
+with a test that fails without it, a line in CHANGELOG.md, and any
+number the prose states held to the code by a test.

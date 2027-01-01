@@ -126,14 +126,16 @@ In a real deployment the server and the client run in separate processes.
 [docs/api.md](docs/api.md) has the server on its own, the client on its own,
 and the `socat` bridge that lets an existing stdio client reach the socket.
 
-Put the socket under `$XDG_RUNTIME_DIR` (`/run/user/<uid>`), not in `/tmp`.
-That directory is a tmpfs owned by you, mode 0700. `/tmp` is mode 1777, so any
-local user can put a file at your socket's name, and the sticky bit then stops
-the server deleting a file that is not yours: it refuses to start rather than
-serving. Your socket stays mode 0600, so the cost is a failed start, not a
-leaked connection. [docs/security.md](docs/security.md) has the rest. The
-`/tmp` fallback in the example above is for a machine with no
-`XDG_RUNTIME_DIR` set.
+Put the socket under `$XDG_RUNTIME_DIR` (`/run/user/<uid>`), not in
+`/tmp`. That directory is a tmpfs owned by you, mode 0700. `/tmp` is mode
+1777, so any local user can put a file at your socket's name, and the
+sticky bit then stops the server deleting a file that is not yours: it
+refuses to start rather than serving.
+
+Your socket stays mode 0600, so the cost is a failed start, not a leaked
+connection. [docs/security.md](docs/security.md) has the rest. The `/tmp`
+fallback in the example above is for a machine with no `XDG_RUNTIME_DIR`
+set.
 
 ## If it fails
 
