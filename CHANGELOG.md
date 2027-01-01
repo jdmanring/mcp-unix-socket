@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The README's State line said "the suite passes on Linux, macOS, FreeBSD,
+  OpenBSD and Windows" without saying that most of it skips on Windows, where
+  28 of 73 tests carry a Unix-socket skip and `docs/status.md` records 25
+  passed and 45 skipped. True as written, and it reads as though the Windows
+  path is exercised like the others. It now names the skip and its reason.
+
 - The README Quick start numbered a fourth step that issued no instruction:
   it said how a real deployment differs, which is a note rather than
   something to do, so it is a note now. Three sentences beside it were also

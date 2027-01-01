@@ -15,9 +15,11 @@ names the user before a message is read.
 [![License: Apache-2.0](https://img.shields.io/github/license/jdmanring/mcp-unix-socket)](LICENSE)
 
 **State:** 0.2.2 from the release tag, not on PyPI. The suite passes on Linux,
-macOS, FreeBSD, OpenBSD and Windows. What is incomplete is measurement, not
-function: [docs/status.md](docs/status.md) records what has actually been run
-on each platform.
+macOS, FreeBSD, OpenBSD and Windows. On Windows most of it skips, because there
+is no `AF_UNIX` there: loopback tests run, Unix-socket ones do not.
+What is incomplete beyond that is measurement, not function, and
+[docs/status.md](docs/status.md) records what has actually been run on each
+platform.
 
 | You want to | Go to |
 | --- | --- |
